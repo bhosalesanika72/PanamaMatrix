@@ -7,8 +7,11 @@ import jdk.incubator.vector.VectorSpecies;
  * Manages the SIMD {@link VectorSpecies} configuration for float operations.
  *
  * <p>By default, this class configures a 256-bit vector species
- * ({@link FloatVector#SPECIES_256}), which holds 8 single-precision (32-bit)
- * {@code float} values per vector lane (256 / 32 = 8 floats).
+ * ({@link FloatVector#SPECIES_256}), which processes 8 single-precision (32-bit)
+ * {@code float} values per vector instruction (256 / 32 = 8 floats).
+ *
+ * <p>It also provides safe helpers to inspect the current CPU's preferred vector
+ * width and fall back cleanly when needed.
  */
 public class VectorConfiguration {
 
@@ -38,6 +41,30 @@ public class VectorConfiguration {
     }
 
     /**
+     * Creates a configuration explicitly targeting 256-bit vectors.
+     *
+     * <p>Even on CPUs without 256-bit hardware registers (such as AVX2),
+     * the Java Vector API executes safely by emulating or splitting the operation.
+     */
+    public static VectorConfiguration forSpecies256() {
+        return new VectorConfiguration(FloatVector.SPECIES_256);
+    }
+
+    /**
+     * Creates a configuration using the CPU's preferred float vector species
+     * ({@link FloatVector#SPECIES_PREFERRED}), falling back safely to
+     * {@link FloatVector#SPECIES_128} if the preferred species cannot be resolved.
+     */
+    public static VectorConfiguration forPreferredSpecies() {
+        try {
+            VectorSpecies<Float> preferred = FloatVector.SPECIES_PREFERRED;
+            return new VectorConfiguration(preferred != null ? preferred : FloatVector.SPECIES_128);
+        } catch (RuntimeException | Error ex) {
+            return new VectorConfiguration(FloatVector.SPECIES_128);
+        }
+    }
+
+    /**
      * Returns the configured {@link VectorSpecies} for {@code float} vectors.
      */
     public VectorSpecies<Float> getSpecies() {
@@ -59,9 +86,24 @@ public class VectorConfiguration {
     }
 
     /**
+     * Returns the preferred float vector bit size reported by the JVM for the current CPU.
+     */
+    public int getHardwarePreferredBitSize() {
+        return FloatVector.SPECIES_PREFERRED.vectorBitSize();
+    }
+
+    /**
+     * Returns {@code true} if the configured vector width fits natively within the
+     * current CPU's preferred vector register size (no register splitting required).
+     */
+    public boolean isSupportedNativelyByHardware() {
+        return getVectorBitSize() <= getHardwarePreferredBitSize();
+    }
+
+    /**
      * Returns the largest index divisible by the lane count that is {@code <= arrayLength}.
-     * Elements from {@code loopBound} to {@code arrayLength - 1} are the tail elements
-     * that must be handled separately when the array length is not a multiple of the vector size.
+     * Elements from {@code loopBound} to {@code arrayLength - 1} are the remaining tail
+     * elements processed after the main vector loop.
      *
      * @param arrayLength length of the input array (must be non-negative)
      * @throws IllegalArgumentException if {@code arrayLength < 0}
@@ -74,11 +116,15 @@ public class VectorConfiguration {
     }
 
     /**
-     * Returns a short readable summary of this vector configuration.
+     * Returns a short readable summary of this vector configuration and hardware support.
      */
     public String describe() {
+        String hwNote = isSupportedNativelyByHardware()
+                ? "fits natively on CPU"
+                : "exceeds CPU preferred width; JVM will split/emulate safely";
         return "VectorSpecies=" + species
                 + " (" + getVectorBitSize() + "-bit, "
-                + getLaneCount() + " floats per vector)";
+                + getLaneCount() + " floats per vector, "
+                + "CPU preferred=" + getHardwarePreferredBitSize() + "-bit - " + hwNote + ")";
     }
 }

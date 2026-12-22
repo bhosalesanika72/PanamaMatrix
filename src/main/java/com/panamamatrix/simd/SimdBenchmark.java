@@ -1,36 +1,52 @@
 package com.panamamatrix.simd;
 
+import java.util.Arrays;
+import java.util.List;
+import java.util.function.BinaryOperator;
+
 /**
- * Basic structure for comparing execution times between {@link ScalarMathEngine}
+ * Benchmarks execution time and verifies equivalence between {@link ScalarMathEngine}
  * and {@link SimdMathEngine}.
  *
- * <p><strong>Note:</strong> No performance improvement is measured or claimed yet.
- * Actual benchmarking should be executed only after the SIMD operations in
- * {@link SimdMathEngine} are implemented and warmed up properly.
+ * <p>Uses warm-up iterations before timing so the JVM JIT compiler can optimize both
+ * scalar and SIMD loops, runs multiple measurement iterations, and consumes output
+ * values via a {@code volatile} sink to prevent dead-code elimination.
+ *
+ * <p>No fixed speedup is assumed; all reported values reflect actual measured timings.
  */
 public class SimdBenchmark {
+
+    public static final int DEFAULT_DATA_SIZE = 1_000_000;
+    public static final int DEFAULT_WARMUP_ITERATIONS = 10;
+    public static final int DEFAULT_MEASUREMENT_ITERATIONS = 20;
+    private static final float COMPARISON_TOLERANCE = 1e-5f;
+
+    // Prevents the JIT compiler from optimizing away computed result arrays during timing.
+    private static volatile float blackhole;
 
     private final ScalarMathEngine scalarEngine;
     private final SimdMathEngine simdEngine;
     private final VectorConfiguration configuration;
 
     /**
-     * Immutable container for a single scalar vs. SIMD timing comparison.
+     * Immutable container for a scalar vs. SIMD benchmark comparison.
      *
-     * @param operation       name of the mathematical operation (e.g., "add")
-     * @param dataSize        number of float elements processed
-     * @param scalarTimeNanos elapsed time for scalar execution in nanoseconds
-     * @param simdTimeNanos   elapsed time for SIMD execution in nanoseconds
+     * @param operation       name of the operation (e.g., "add")
+     * @param dataSize        number of float elements processed per iteration
+     * @param scalarTimeNanos average scalar execution time in nanoseconds
+     * @param simdTimeNanos   average SIMD execution time in nanoseconds
+     * @param resultsMatch    whether scalar and SIMD results matched within tolerance
      */
     public record BenchmarkResult(
             String operation,
             int dataSize,
             long scalarTimeNanos,
-            long simdTimeNanos
+            long simdTimeNanos,
+            boolean resultsMatch
     ) {
         /**
-         * Calculates the observed speedup ratio ({@code scalarTime / simdTime}).
-         * Meaningful only after real warmed-up benchmark runs.
+         * Returns the observed speedup ratio ({@code scalarTime / simdTime}).
+         * Values &gt; 1.0 mean SIMD was faster; values &lt; 1.0 mean scalar was faster.
          */
         public double speedupRatio() {
             if (simdTimeNanos <= 0L) {
@@ -38,10 +54,18 @@ public class SimdBenchmark {
             }
             return (double) scalarTimeNanos / simdTimeNanos;
         }
+
+        public double scalarTimeMillis() {
+            return scalarTimeNanos / 1_000_000.0;
+        }
+
+        public double simdTimeMillis() {
+            return simdTimeNanos / 1_000_000.0;
+        }
     }
 
     /**
-     * Creates a benchmark runner using default scalar, SIMD, and vector configurations.
+     * Creates a benchmark runner using default scalar, SIMD, and 256-bit vector configurations.
      */
     public SimdBenchmark() {
         this(new ScalarMathEngine(), new SimdMathEngine());
@@ -64,23 +88,162 @@ public class SimdBenchmark {
     }
 
     public BenchmarkResult compareAdd(int dataSize) {
-        throw new UnsupportedOperationException("Benchmark compareAdd is pending full SIMD implementation.");
+        return compareAdd(dataSize, DEFAULT_WARMUP_ITERATIONS, DEFAULT_MEASUREMENT_ITERATIONS);
+    }
+
+    public BenchmarkResult compareAdd(int dataSize, int warmupIterations, int measurementIterations) {
+        return runComparison("add", dataSize, warmupIterations, measurementIterations,
+                scalarEngine::add, simdEngine::add);
     }
 
     public BenchmarkResult compareSubtract(int dataSize) {
-        throw new UnsupportedOperationException("Benchmark compareSubtract is pending full SIMD implementation.");
+        return compareSubtract(dataSize, DEFAULT_WARMUP_ITERATIONS, DEFAULT_MEASUREMENT_ITERATIONS);
+    }
+
+    public BenchmarkResult compareSubtract(int dataSize, int warmupIterations, int measurementIterations) {
+        return runComparison("subtract", dataSize, warmupIterations, measurementIterations,
+                scalarEngine::subtract, simdEngine::subtract);
     }
 
     public BenchmarkResult compareMultiply(int dataSize) {
-        throw new UnsupportedOperationException("Benchmark compareMultiply is pending full SIMD implementation.");
+        return compareMultiply(dataSize, DEFAULT_WARMUP_ITERATIONS, DEFAULT_MEASUREMENT_ITERATIONS);
+    }
+
+    public BenchmarkResult compareMultiply(int dataSize, int warmupIterations, int measurementIterations) {
+        return runComparison("multiply", dataSize, warmupIterations, measurementIterations,
+                scalarEngine::multiply, simdEngine::multiply);
     }
 
     public BenchmarkResult compareDivide(int dataSize) {
-        throw new UnsupportedOperationException("Benchmark compareDivide is pending full SIMD implementation.");
+        return compareDivide(dataSize, DEFAULT_WARMUP_ITERATIONS, DEFAULT_MEASUREMENT_ITERATIONS);
+    }
+
+    public BenchmarkResult compareDivide(int dataSize, int warmupIterations, int measurementIterations) {
+        return runComparison("divide", dataSize, warmupIterations, measurementIterations,
+                scalarEngine::divide, simdEngine::divide);
     }
 
     /**
-     * Helper to create deterministic sample float input data for future benchmarks.
+     * Runs all four operation benchmarks using the given size and iteration counts.
+     */
+    public List<BenchmarkResult> runAll(int dataSize, int warmupIterations, int measurementIterations) {
+        return List.of(
+                compareAdd(dataSize, warmupIterations, measurementIterations),
+                compareSubtract(dataSize, warmupIterations, measurementIterations),
+                compareMultiply(dataSize, warmupIterations, measurementIterations),
+                compareDivide(dataSize, warmupIterations, measurementIterations)
+        );
+    }
+
+    /**
+     * Formats benchmark results as a readable comparison table.
+     */
+    public String formatReport(List<BenchmarkResult> results, int warmupIterations, int measurementIterations) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("=== Scalar vs. SIMD Benchmark Report ===\n");
+        sb.append("Configuration : ").append(configuration.describe()).append('\n');
+        sb.append("Warm-up runs  : ").append(warmupIterations)
+                .append(" | Measured runs: ").append(measurementIterations).append('\n');
+        sb.append(String.format("%-10s %10s %14s %14s %10s %8s%n",
+                "Operation", "Elements", "Scalar (ms)", "SIMD (ms)", "Speedup", "Match"));
+        sb.append("--------------------------------------------------------------------------\n");
+        for (BenchmarkResult r : results) {
+            sb.append(String.format("%-10s %,10d %14.3f %14.3f %9.2fx %8s%n",
+                    r.operation(),
+                    r.dataSize(),
+                    r.scalarTimeMillis(),
+                    r.simdTimeMillis(),
+                    r.speedupRatio(),
+                    r.resultsMatch() ? "YES" : "NO"));
+        }
+        return sb.toString();
+    }
+
+    /**
+     * Runs a small SIMD sample demo followed by a full scalar-vs-SIMD benchmark.
+     */
+    public static void main(String[] args) {
+        ScalarMathEngine scalar = new ScalarMathEngine();
+        SimdMathEngine simd = new SimdMathEngine();
+
+        System.out.println("=== Module 2: Sample SIMD Operations ===");
+        System.out.println(simd.getStatus());
+
+        // Length 10 = 1 full 256-bit vector (8 floats) + 2 scalar tail elements.
+        float[] sampleA = {10, 20, 30, 40, 50, 60, 70, 80, 90, 100};
+        float[] sampleB = {2, 4, 5, 8, 10, 12, 14, 16, 18, 20};
+        System.out.println("Input A  : " + Arrays.toString(sampleA));
+        System.out.println("Input B  : " + Arrays.toString(sampleB));
+        System.out.println("Add      : " + Arrays.toString(simd.add(sampleA, sampleB)));
+        System.out.println("Subtract : " + Arrays.toString(simd.subtract(sampleA, sampleB)));
+        System.out.println("Multiply : " + Arrays.toString(simd.multiply(sampleA, sampleB)));
+        System.out.println("Divide   : " + Arrays.toString(simd.divide(sampleA, sampleB)));
+        System.out.println();
+
+        SimdBenchmark benchmark = new SimdBenchmark(scalar, simd);
+        List<BenchmarkResult> results = benchmark.runAll(
+                DEFAULT_DATA_SIZE, DEFAULT_WARMUP_ITERATIONS, DEFAULT_MEASUREMENT_ITERATIONS);
+        System.out.print(benchmark.formatReport(
+                results, DEFAULT_WARMUP_ITERATIONS, DEFAULT_MEASUREMENT_ITERATIONS));
+    }
+
+    private BenchmarkResult runComparison(
+            String operation,
+            int dataSize,
+            int warmupIterations,
+            int measurementIterations,
+            BinaryOperator<float[]> scalarOp,
+            BinaryOperator<float[]> simdOp
+    ) {
+        if (dataSize <= 0) {
+            throw new IllegalArgumentException("Data size must be greater than 0, got: " + dataSize);
+        }
+        if (warmupIterations < 0) {
+            throw new IllegalArgumentException("Warm-up iterations must be non-negative, got: " + warmupIterations);
+        }
+        if (measurementIterations <= 0) {
+            throw new IllegalArgumentException(
+                    "Measurement iterations must be greater than 0, got: " + measurementIterations);
+        }
+
+        // Deterministic non-zero values so division benchmarks stay finite and reproducible.
+        float[] a = generateSampleData(dataSize, 1.5f);
+        float[] b = generateDivisorData(dataSize);
+
+        // Correctness check before timing.
+        float[] scalarRef = scalarOp.apply(a, b);
+        float[] simdRef = simdOp.apply(a, b);
+        boolean matches = arraysApproximatelyEqual(scalarRef, simdRef, COMPARISON_TOLERANCE);
+        if (!matches) {
+            throw new IllegalStateException(
+                    "Scalar and SIMD results differed beyond tolerance for operation: " + operation);
+        }
+
+        // Warm-up phase so HotSpot JIT compiles both scalar and SIMD loops.
+        for (int i = 0; i < warmupIterations; i++) {
+            blackhole = consume(scalarOp.apply(a, b));
+            blackhole = consume(simdOp.apply(a, b));
+        }
+
+        // Measurement phase: compute average elapsed time per iteration.
+        long totalScalarNanos = 0L;
+        for (int i = 0; i < measurementIterations; i++) {
+            totalScalarNanos += measureNanos(() -> blackhole = consume(scalarOp.apply(a, b)));
+        }
+
+        long totalSimdNanos = 0L;
+        for (int i = 0; i < measurementIterations; i++) {
+            totalSimdNanos += measureNanos(() -> blackhole = consume(simdOp.apply(a, b)));
+        }
+
+        long avgScalarNanos = totalScalarNanos / measurementIterations;
+        long avgSimdNanos = Math.max(1L, totalSimdNanos / measurementIterations);
+
+        return new BenchmarkResult(operation, dataSize, avgScalarNanos, avgSimdNanos, matches);
+    }
+
+    /**
+     * Generates deterministic sample float input data.
      */
     protected float[] generateSampleData(int size, float startValue) {
         if (size < 0) {
@@ -88,13 +251,51 @@ public class SimdBenchmark {
         }
         float[] data = new float[size];
         for (int i = 0; i < size; i++) {
-            data[i] = startValue + i;
+            data[i] = startValue + (i % 1000) * 0.25f;
         }
         return data;
     }
 
     /**
-     * Helper to measure wall-clock elapsed time of a task in nanoseconds.
+     * Generates deterministic non-zero divisor values for division benchmarks.
+     */
+    private float[] generateDivisorData(int size) {
+        float[] data = new float[size];
+        for (int i = 0; i < size; i++) {
+            data[i] = 1.0f + (i % 97) * 0.5f;
+        }
+        return data;
+    }
+
+    private float consume(float[] result) {
+        if (result.length == 0) {
+            return 0.0f;
+        }
+        return result[0] + result[result.length / 2] + result[result.length - 1];
+    }
+
+    private boolean arraysApproximatelyEqual(float[] expected, float[] actual, float tolerance) {
+        if (expected.length != actual.length) {
+            return false;
+        }
+        for (int i = 0; i < expected.length; i++) {
+            float e = expected[i];
+            float a = actual[i];
+            if (Float.isNaN(e) && Float.isNaN(a)) {
+                continue;
+            }
+            if (e == a) {
+                continue;
+            }
+            if (Math.abs(e - a) > tolerance) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Measures wall-clock elapsed time of a task in nanoseconds.
      */
     protected long measureNanos(Runnable task) {
         long start = System.nanoTime();

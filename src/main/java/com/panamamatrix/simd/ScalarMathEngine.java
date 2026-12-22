@@ -3,13 +3,15 @@ package com.panamamatrix.simd;
 /**
  * Provides standard scalar (one element at a time) float arithmetic operations.
  *
- * <p>This class serves as the correctness baseline and future performance comparison
- * target for {@link SimdMathEngine}.
+ * <p>This class serves as the readable correctness baseline and performance
+ * comparison target for {@link SimdMathEngine}.
  */
 public class ScalarMathEngine {
 
     /**
      * Adds two float arrays element by element: {@code result[i] = a[i] + b[i]}.
+     *
+     * @throws IllegalArgumentException if either array is {@code null} or lengths differ
      */
     public float[] add(float[] a, float[] b) {
         validateArrays(a, b);
@@ -22,6 +24,8 @@ public class ScalarMathEngine {
 
     /**
      * Subtracts two float arrays element by element: {@code result[i] = a[i] - b[i]}.
+     *
+     * @throws IllegalArgumentException if either array is {@code null} or lengths differ
      */
     public float[] subtract(float[] a, float[] b) {
         validateArrays(a, b);
@@ -34,6 +38,8 @@ public class ScalarMathEngine {
 
     /**
      * Multiplies two float arrays element by element: {@code result[i] = a[i] * b[i]}.
+     *
+     * @throws IllegalArgumentException if either array is {@code null} or lengths differ
      */
     public float[] multiply(float[] a, float[] b) {
         validateArrays(a, b);
@@ -47,7 +53,11 @@ public class ScalarMathEngine {
     /**
      * Divides two float arrays element by element: {@code result[i] = a[i] / b[i]}.
      *
-     * <p>Note: Follows standard IEEE 754 floating-point division semantics.
+     * <p>Follows standard IEEE 754 floating-point semantics for division by zero:
+     * {@code +x / 0.0f = +Infinity}, {@code -x / 0.0f = -Infinity}, and
+     * {@code 0.0f / 0.0f = NaN}. This matches {@link SimdMathEngine#divide}.
+     *
+     * @throws IllegalArgumentException if either array is {@code null} or lengths differ
      */
     public float[] divide(float[] a, float[] b) {
         validateArrays(a, b);

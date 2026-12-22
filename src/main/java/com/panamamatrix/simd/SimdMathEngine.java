@@ -5,19 +5,18 @@ import jdk.incubator.vector.FloatVector;
 import jdk.incubator.vector.VectorSpecies;
 
 /**
- * Module 2 (Structure Only): SIMD Math Engine using the Java Vector API
+ * Module 2: SIMD Math Engine using the Java Vector API
  * ({@code jdk.incubator.vector}, Java 25).
  *
- * <p>This class defines the API structure for vectorized element-wise arithmetic
- * ({@code add}, {@code subtract}, {@code multiply}, {@code divide}) over both:
- * <ul>
- *   <li>Standard {@code float[]} arrays (initial Vector API integration).</li>
- *   <li>{@link OffHeapMemoryManager} instances (planned integration with Module 1).</li>
- * </ul>
+ * <p>Performs element-wise float arithmetic ({@code add}, {@code subtract},
+ * {@code multiply}, {@code divide}) in parallel using SIMD vectors
+ * ({@link FloatVector#SPECIES_256} by default: 8 floats per vector instruction).
  *
- * <p><strong>Status:</strong> Basic structure only. Actual SIMD loop logic
- * (using {@link FloatVector} and scalar tail handling) is intentionally deferred
- * until approved.
+ * <p>When an array length is not evenly divisible by the vector lane count,
+ * the remaining tail elements are processed safely with a scalar cleanup loop.
+ *
+ * <p>Off-heap overloads accepting {@link OffHeapMemoryManager} are kept as
+ * placeholder hooks for future Module 1 + Module 2 integration.
  */
 public class SimdMathEngine {
 
@@ -64,39 +63,117 @@ public class SimdMathEngine {
      * Returns a short status message describing Module 2.
      */
     public String getStatus() {
-        return "SIMD math engine: basic structure created (" + configuration.describe() + "); implementation pending.";
+        return "SIMD math engine: active (" + configuration.describe() + ").";
     }
 
-    // ---- Array-based SIMD method declarations (structure only) ----
+    // ---- Array-based SIMD operations ----
 
     /**
-     * Planned SIMD element-wise addition: {@code result[i] = a[i] + b[i]}.
-     * Will load chunks using {@link FloatVector#fromArray(VectorSpecies, float[], int)}
-     * and process remaining tail elements when length is not a multiple of {@code species.length()}.
+     * Computes element-wise addition using SIMD vectors: {@code result[i] = a[i] + b[i]}.
+     *
+     * @throws IllegalArgumentException if either array is {@code null} or lengths differ
      */
     public float[] add(float[] a, float[] b) {
-        throw new UnsupportedOperationException("SIMD add is not implemented yet (Module 2 structure only).");
+        validateArrays(a, b);
+        int length = a.length;
+        float[] result = new float[length];
+        int laneCount = species.length();
+        // Largest index divisible by laneCount so every vector load stays in bounds.
+        int upperBound = species.loopBound(length);
+
+        int i = 0;
+        // Main SIMD loop: loads 8 floats (for SPECIES_256) from each array and adds them in one step.
+        for (; i < upperBound; i += laneCount) {
+            FloatVector va = FloatVector.fromArray(species, a, i);
+            FloatVector vb = FloatVector.fromArray(species, b, i);
+            va.add(vb).intoArray(result, i);
+        }
+
+        // Scalar tail loop: handles leftover elements when length is not a multiple of laneCount.
+        for (; i < length; i++) {
+            result[i] = a[i] + b[i];
+        }
+        return result;
     }
 
     /**
-     * Planned SIMD element-wise subtraction: {@code result[i] = a[i] - b[i]}.
+     * Computes element-wise subtraction using SIMD vectors: {@code result[i] = a[i] - b[i]}.
+     *
+     * @throws IllegalArgumentException if either array is {@code null} or lengths differ
      */
     public float[] subtract(float[] a, float[] b) {
-        throw new UnsupportedOperationException("SIMD subtract is not implemented yet (Module 2 structure only).");
+        validateArrays(a, b);
+        int length = a.length;
+        float[] result = new float[length];
+        int laneCount = species.length();
+        int upperBound = species.loopBound(length);
+
+        int i = 0;
+        for (; i < upperBound; i += laneCount) {
+            FloatVector va = FloatVector.fromArray(species, a, i);
+            FloatVector vb = FloatVector.fromArray(species, b, i);
+            va.sub(vb).intoArray(result, i);
+        }
+
+        for (; i < length; i++) {
+            result[i] = a[i] - b[i];
+        }
+        return result;
     }
 
     /**
-     * Planned SIMD element-wise multiplication: {@code result[i] = a[i] * b[i]}.
+     * Computes element-wise multiplication using SIMD vectors: {@code result[i] = a[i] * b[i]}.
+     *
+     * @throws IllegalArgumentException if either array is {@code null} or lengths differ
      */
     public float[] multiply(float[] a, float[] b) {
-        throw new UnsupportedOperationException("SIMD multiply is not implemented yet (Module 2 structure only).");
+        validateArrays(a, b);
+        int length = a.length;
+        float[] result = new float[length];
+        int laneCount = species.length();
+        int upperBound = species.loopBound(length);
+
+        int i = 0;
+        for (; i < upperBound; i += laneCount) {
+            FloatVector va = FloatVector.fromArray(species, a, i);
+            FloatVector vb = FloatVector.fromArray(species, b, i);
+            va.mul(vb).intoArray(result, i);
+        }
+
+        for (; i < length; i++) {
+            result[i] = a[i] * b[i];
+        }
+        return result;
     }
 
     /**
-     * Planned SIMD element-wise division: {@code result[i] = a[i] / b[i]}.
+     * Computes element-wise division using SIMD vectors: {@code result[i] = a[i] / b[i]}.
+     *
+     * <p>Follows standard IEEE 754 floating-point semantics for division by zero:
+     * {@code +x / 0.0f = +Infinity}, {@code -x / 0.0f = -Infinity}, and
+     * {@code 0.0f / 0.0f = NaN}. This avoids branching inside the vector loop and
+     * produces results identical to {@link ScalarMathEngine#divide}.
+     *
+     * @throws IllegalArgumentException if either array is {@code null} or lengths differ
      */
     public float[] divide(float[] a, float[] b) {
-        throw new UnsupportedOperationException("SIMD divide is not implemented yet (Module 2 structure only).");
+        validateArrays(a, b);
+        int length = a.length;
+        float[] result = new float[length];
+        int laneCount = species.length();
+        int upperBound = species.loopBound(length);
+
+        int i = 0;
+        for (; i < upperBound; i += laneCount) {
+            FloatVector va = FloatVector.fromArray(species, a, i);
+            FloatVector vb = FloatVector.fromArray(species, b, i);
+            va.div(vb).intoArray(result, i);
+        }
+
+        for (; i < length; i++) {
+            result[i] = a[i] / b[i];
+        }
+        return result;
     }
 
     // ---- Future integration hooks with Module 1 (OffHeapMemoryManager) ----
@@ -127,5 +204,15 @@ public class SimdMathEngine {
      */
     public void divide(OffHeapMemoryManager left, OffHeapMemoryManager right, OffHeapMemoryManager result) {
         throw new UnsupportedOperationException("Off-heap SIMD divide is not implemented yet (future Module 1+2 integration).");
+    }
+
+    private void validateArrays(float[] a, float[] b) {
+        if (a == null || b == null) {
+            throw new IllegalArgumentException("Input arrays must not be null.");
+        }
+        if (a.length != b.length) {
+            throw new IllegalArgumentException(
+                    "Input arrays must have the same length: got " + a.length + " and " + b.length + ".");
+        }
     }
 }
