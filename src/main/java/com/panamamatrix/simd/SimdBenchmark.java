@@ -1,6 +1,7 @@
 package com.panamamatrix.simd;
 
 import java.util.Arrays;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BinaryOperator;
 
@@ -61,6 +62,14 @@ public class SimdBenchmark {
 
         public double simdTimeMillis() {
             return simdTimeNanos / 1_000_000.0;
+        }
+
+        public double scalarThroughputElementsPerSecond() {
+            return dataSize * 1_000_000_000.0 / scalarTimeNanos;
+        }
+
+        public double simdThroughputElementsPerSecond() {
+            return dataSize * 1_000_000_000.0 / simdTimeNanos;
         }
     }
 
@@ -136,6 +145,24 @@ public class SimdBenchmark {
     }
 
     /**
+     * Runs the four arithmetic benchmarks for each requested input size.
+     */
+    public List<BenchmarkResult> runAll(
+            int[] dataSizes,
+            int warmupIterations,
+            int measurementIterations
+    ) {
+        if (dataSizes == null || dataSizes.length == 0) {
+            throw new IllegalArgumentException("Data sizes must not be null or empty.");
+        }
+        ArrayList<BenchmarkResult> results = new ArrayList<>();
+        for (int dataSize : dataSizes) {
+            results.addAll(runAll(dataSize, warmupIterations, measurementIterations));
+        }
+        return List.copyOf(results);
+    }
+
+    /**
      * Formats benchmark results as a readable comparison table.
      */
     public String formatReport(List<BenchmarkResult> results, int warmupIterations, int measurementIterations) {
@@ -144,16 +171,19 @@ public class SimdBenchmark {
         sb.append("Configuration : ").append(configuration.describe()).append('\n');
         sb.append("Warm-up runs  : ").append(warmupIterations)
                 .append(" | Measured runs: ").append(measurementIterations).append('\n');
-        sb.append(String.format("%-10s %10s %14s %14s %10s %8s%n",
-                "Operation", "Elements", "Scalar (ms)", "SIMD (ms)", "Speedup", "Match"));
-        sb.append("--------------------------------------------------------------------------\n");
+        sb.append(String.format("%-10s %10s %12s %12s %9s %12s %12s %8s%n",
+                "Operation", "Elements", "Scalar (ms)", "SIMD (ms)", "Speedup",
+                "Scalar M/s", "SIMD M/s", "Match"));
+        sb.append("----------------------------------------------------------------------------------------------\n");
         for (BenchmarkResult r : results) {
-            sb.append(String.format("%-10s %,10d %14.3f %14.3f %9.2fx %8s%n",
+            sb.append(String.format("%-10s %,10d %12.3f %12.3f %8.2fx %12.2f %12.2f %8s%n",
                     r.operation(),
                     r.dataSize(),
                     r.scalarTimeMillis(),
                     r.simdTimeMillis(),
                     r.speedupRatio(),
+                    r.scalarThroughputElementsPerSecond() / 1_000_000.0,
+                    r.simdThroughputElementsPerSecond() / 1_000_000.0,
                     r.resultsMatch() ? "YES" : "NO"));
         }
         return sb.toString();
@@ -181,8 +211,9 @@ public class SimdBenchmark {
         System.out.println();
 
         SimdBenchmark benchmark = new SimdBenchmark(scalar, simd);
+        int[] dataSizes = {1_000, 100_000, DEFAULT_DATA_SIZE};
         List<BenchmarkResult> results = benchmark.runAll(
-                DEFAULT_DATA_SIZE, DEFAULT_WARMUP_ITERATIONS, DEFAULT_MEASUREMENT_ITERATIONS);
+                dataSizes, DEFAULT_WARMUP_ITERATIONS, DEFAULT_MEASUREMENT_ITERATIONS);
         System.out.print(benchmark.formatReport(
                 results, DEFAULT_WARMUP_ITERATIONS, DEFAULT_MEASUREMENT_ITERATIONS));
     }
@@ -236,7 +267,7 @@ public class SimdBenchmark {
             totalSimdNanos += measureNanos(() -> blackhole = consume(simdOp.apply(a, b)));
         }
 
-        long avgScalarNanos = totalScalarNanos / measurementIterations;
+        long avgScalarNanos = Math.max(1L, totalScalarNanos / measurementIterations);
         long avgSimdNanos = Math.max(1L, totalSimdNanos / measurementIterations);
 
         return new BenchmarkResult(operation, dataSize, avgScalarNanos, avgSimdNanos, matches);

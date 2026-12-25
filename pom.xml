@@ -11,6 +11,8 @@
     <description>Off-Heap Quantitative Pricing Engine</description>
 
     <properties>
+        <native.toolchain.bin>C:/msys64/ucrt64/bin</native.toolchain.bin>
+        <native.compiler>${native.toolchain.bin}/gcc.exe</native.compiler>
         <maven.compiler.release>25</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     </properties>
@@ -28,6 +30,45 @@
         <plugins>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-antrun-plugin</artifactId>
+                <version>3.1.0</version>
+                <executions>
+                    <execution>
+                        <id>build-native-math-library</id>
+                        <phase>generate-resources</phase>
+                        <goals>
+                            <goal>run</goal>
+                        </goals>
+                        <configuration>
+                            <target>
+                                <property environment="env"/>
+                                <mkdir dir="${project.build.directory}/native"/>
+                                <exec executable="${native.compiler}" dir="${project.basedir}" failonerror="true">
+                                    <env key="PATH" value="${native.toolchain.bin};${env.PATH}"/>
+                                    <arg value="-std=c11"/>
+                                    <arg value="-O2"/>
+                                    <arg value="-Wall"/>
+                                    <arg value="-Wextra"/>
+                                    <arg value="-Werror"/>
+                                    <arg value="-c"/>
+                                    <arg value="${project.basedir}/native/native_math.c"/>
+                                    <arg value="-o"/>
+                                    <arg value="${project.build.directory}/native/native_math.o"/>
+                                </exec>
+                                <exec executable="${native.compiler}" dir="${project.basedir}" failonerror="true">
+                                    <env key="PATH" value="${native.toolchain.bin};${env.PATH}"/>
+                                    <arg value="-shared"/>
+                                    <arg value="-o"/>
+                                    <arg value="${project.build.directory}/native/panamamatrix.dll"/>
+                                    <arg value="${project.build.directory}/native/native_math.o"/>
+                                </exec>
+                            </target>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-compiler-plugin</artifactId>
                 <version>3.13.0</version>
                 <configuration>
@@ -42,7 +83,7 @@
                 <artifactId>maven-surefire-plugin</artifactId>
                 <version>3.2.5</version>
                 <configuration>
-                    <argLine>--add-modules jdk.incubator.vector</argLine>
+                    <argLine>--enable-native-access=ALL-UNNAMED --add-modules jdk.incubator.vector</argLine>
                 </configuration>
             </plugin>
         </plugins>

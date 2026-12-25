@@ -2,6 +2,7 @@ package com.panamamatrix.simd;
 
 import com.panamamatrix.memory.OffHeapMemoryManager;
 import jdk.incubator.vector.FloatVector;
+import jdk.incubator.vector.VectorOperators;
 import jdk.incubator.vector.VectorSpecies;
 
 /**
@@ -15,13 +16,14 @@ import jdk.incubator.vector.VectorSpecies;
  * <p>When an array length is not evenly divisible by the vector lane count,
  * the remaining tail elements are processed safely with a scalar cleanup loop.
  *
- * <p>Off-heap overloads accepting {@link OffHeapMemoryManager} are kept as
- * placeholder hooks for future Module 1 + Module 2 integration.
+ * <p>Off-heap overloads accepting {@link OffHeapMemoryManager} delegate to the
+ * bounded {@link OffHeapSimdProcessor}.
  */
 public class SimdMathEngine {
 
     private final VectorConfiguration configuration;
     private final VectorSpecies<Float> species;
+    private final OffHeapSimdProcessor offHeapProcessor = new OffHeapSimdProcessor();
 
     /**
      * Creates a SIMD math engine using the default 256-bit float vector configuration
@@ -176,34 +178,131 @@ public class SimdMathEngine {
         return result;
     }
 
-    // ---- Future integration hooks with Module 1 (OffHeapMemoryManager) ----
+    /**
+     * Sums the values in an array using vector reduction and a scalar tail.
+     * The sum of an empty array is {@code 0.0f}.
+     *
+     * @throws IllegalArgumentException if {@code values} is {@code null}
+     */
+    public float sum(float[] values) {
+        validateValues(values);
+        double result = 0.0;
+        int upperBound = species.loopBound(values.length);
+        int i = 0;
+        for (; i < upperBound; i += species.length()) {
+            result += FloatVector.fromArray(species, values, i).reduceLanes(VectorOperators.ADD);
+        }
+        for (; i < values.length; i++) {
+            result += values[i];
+        }
+        return (float) result;
+    }
 
     /**
-     * Planned off-heap SIMD addition reading directly from Module 1 native memory segments.
+     * Returns the arithmetic mean of the values.
+     *
+     * @throws IllegalArgumentException if {@code values} is null or empty
+     */
+    public float average(float[] values) {
+        validateNonEmpty(values, "average");
+        return sum(values) / values.length;
+    }
+
+    /**
+     * Returns the smallest value using vector reduction and a scalar tail.
+     *
+     * @throws IllegalArgumentException if {@code values} is null or empty
+     */
+    public float minimum(float[] values) {
+        validateNonEmpty(values, "minimum");
+        int upperBound = species.loopBound(values.length);
+        int i = 0;
+        float result;
+        if (upperBound == 0) {
+            result = values[0];
+            i = 1;
+        } else {
+            result = FloatVector.fromArray(species, values, 0).reduceLanes(VectorOperators.MIN);
+            i = species.length();
+        }
+        for (; i < upperBound; i += species.length()) {
+            result = Math.min(result,
+                    FloatVector.fromArray(species, values, i).reduceLanes(VectorOperators.MIN));
+        }
+        for (; i < values.length; i++) {
+            result = Math.min(result, values[i]);
+        }
+        return result;
+    }
+
+    /**
+     * Returns the largest value using vector reduction and a scalar tail.
+     *
+     * @throws IllegalArgumentException if {@code values} is null or empty
+     */
+    public float maximum(float[] values) {
+        validateNonEmpty(values, "maximum");
+        int upperBound = species.loopBound(values.length);
+        int i = 0;
+        float result;
+        if (upperBound == 0) {
+            result = values[0];
+            i = 1;
+        } else {
+            result = FloatVector.fromArray(species, values, 0).reduceLanes(VectorOperators.MAX);
+            i = species.length();
+        }
+        for (; i < upperBound; i += species.length()) {
+            result = Math.max(result,
+                    FloatVector.fromArray(species, values, i).reduceLanes(VectorOperators.MAX));
+        }
+        for (; i < values.length; i++) {
+            result = Math.max(result, values[i]);
+        }
+        return result;
+    }
+
+    // ---- Module 1 (OffHeapMemoryManager) integration ----
+
+    /**
+     * Adds two off-heap float arrays and writes the result to {@code result}.
      */
     public void add(OffHeapMemoryManager left, OffHeapMemoryManager right, OffHeapMemoryManager result) {
-        throw new UnsupportedOperationException("Off-heap SIMD add is not implemented yet (future Module 1+2 integration).");
+        offHeapProcessor.add(left, right, result);
     }
 
     /**
-     * Planned off-heap SIMD subtraction reading directly from Module 1 native memory segments.
+     * Subtracts two off-heap float arrays and writes the result to {@code result}.
      */
     public void subtract(OffHeapMemoryManager left, OffHeapMemoryManager right, OffHeapMemoryManager result) {
-        throw new UnsupportedOperationException("Off-heap SIMD subtract is not implemented yet (future Module 1+2 integration).");
+        offHeapProcessor.subtract(left, right, result);
     }
 
     /**
-     * Planned off-heap SIMD multiplication reading directly from Module 1 native memory segments.
+     * Multiplies two off-heap float arrays and writes the result to {@code result}.
      */
     public void multiply(OffHeapMemoryManager left, OffHeapMemoryManager right, OffHeapMemoryManager result) {
-        throw new UnsupportedOperationException("Off-heap SIMD multiply is not implemented yet (future Module 1+2 integration).");
+        offHeapProcessor.multiply(left, right, result);
     }
 
     /**
-     * Planned off-heap SIMD division reading directly from Module 1 native memory segments.
+     * Divides two off-heap float arrays and writes the result to {@code result}.
      */
     public void divide(OffHeapMemoryManager left, OffHeapMemoryManager right, OffHeapMemoryManager result) {
-        throw new UnsupportedOperationException("Off-heap SIMD divide is not implemented yet (future Module 1+2 integration).");
+        offHeapProcessor.divide(left, right, result);
+    }
+
+    private void validateValues(float[] values) {
+        if (values == null) {
+            throw new IllegalArgumentException("Input array must not be null.");
+        }
+    }
+
+    private void validateNonEmpty(float[] values, String operation) {
+        validateValues(values);
+        if (values.length == 0) {
+            throw new IllegalArgumentException("Cannot calculate " + operation + " of an empty array.");
+        }
     }
 
     private void validateArrays(float[] a, float[] b) {

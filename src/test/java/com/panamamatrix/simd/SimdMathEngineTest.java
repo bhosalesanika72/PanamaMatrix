@@ -174,11 +174,32 @@ class SimdMathEngineTest {
     }
 
     @Test
-    void futureOffHeapIntegrationHooksRemainExplicitlyDeferred() {
-        assertThrows(UnsupportedOperationException.class, () -> simd.add(null, null, null));
-        assertThrows(UnsupportedOperationException.class, () -> simd.subtract(null, null, null));
-        assertThrows(UnsupportedOperationException.class, () -> simd.multiply(null, null, null));
-        assertThrows(UnsupportedOperationException.class, () -> simd.divide(null, null, null));
+    void reductionsMatchScalarForLargeArrayWithTail() {
+        float[] values = createSequence(100_003, -25.0f);
+
+        assertEquals(scalar.sum(values), simd.sum(values), 1.0f);
+        assertEquals(scalar.average(values), simd.average(values), EPSILON);
+        assertEquals(scalar.minimum(values), simd.minimum(values));
+        assertEquals(scalar.maximum(values), simd.maximum(values));
+    }
+
+    @Test
+    void sumOfEmptyArrayIsZeroAndOtherReductionsRejectEmptyOrNull() {
+        float[] empty = new float[0];
+        assertEquals(0.0f, scalar.sum(empty));
+        assertEquals(0.0f, simd.sum(empty));
+        assertThrows(IllegalArgumentException.class, () -> scalar.sum(null));
+        assertThrows(IllegalArgumentException.class, () -> simd.sum(null));
+
+        assertThrows(IllegalArgumentException.class, () -> scalar.average(empty));
+        assertThrows(IllegalArgumentException.class, () -> scalar.minimum(empty));
+        assertThrows(IllegalArgumentException.class, () -> scalar.maximum(empty));
+        assertThrows(IllegalArgumentException.class, () -> simd.average(empty));
+        assertThrows(IllegalArgumentException.class, () -> simd.minimum(empty));
+        assertThrows(IllegalArgumentException.class, () -> simd.maximum(empty));
+        assertThrows(IllegalArgumentException.class, () -> simd.average(null));
+        assertThrows(IllegalArgumentException.class, () -> simd.minimum(null));
+        assertThrows(IllegalArgumentException.class, () -> simd.maximum(null));
     }
 
     // ---- Benchmark tests ----
@@ -197,6 +218,8 @@ class SimdMathEngineTest {
             assertTrue(result.scalarTimeNanos() >= 0L);
             assertTrue(result.simdTimeNanos() > 0L);
             assertTrue(result.speedupRatio() >= 0.0);
+            assertTrue(result.scalarThroughputElementsPerSecond() > 0.0);
+            assertTrue(result.simdThroughputElementsPerSecond() > 0.0);
         }
 
         String report = benchmark.formatReport(results, 2, 3);
@@ -205,6 +228,19 @@ class SimdMathEngineTest {
         assertTrue(report.contains("multiply"));
         assertTrue(report.contains("divide"));
         assertTrue(report.contains("YES"));
+        assertTrue(report.contains("Scalar M/s"));
+        assertTrue(report.contains("SIMD M/s"));
+    }
+
+    @Test
+    void benchmarkRunsSeveralArraySizes() {
+        SimdBenchmark benchmark = new SimdBenchmark(scalar, simd);
+        List<SimdBenchmark.BenchmarkResult> results = benchmark.runAll(new int[]{7, 8, 11}, 0, 1);
+
+        assertEquals(12, results.size());
+        assertTrue(results.stream().allMatch(SimdBenchmark.BenchmarkResult::resultsMatch));
+        assertEquals(List.of(7, 7, 7, 7, 8, 8, 8, 8, 11, 11, 11, 11),
+                results.stream().map(SimdBenchmark.BenchmarkResult::dataSize).toList());
     }
 
     @Test
@@ -216,6 +252,7 @@ class SimdMathEngineTest {
         assertThrows(IllegalArgumentException.class, () -> benchmark.compareAdd(0, 1, 1));
         assertThrows(IllegalArgumentException.class, () -> benchmark.compareAdd(100, -1, 1));
         assertThrows(IllegalArgumentException.class, () -> benchmark.compareAdd(100, 1, 0));
+        assertThrows(IllegalArgumentException.class, () -> benchmark.runAll(new int[0], 0, 1));
     }
 
     // ---- Helpers ----

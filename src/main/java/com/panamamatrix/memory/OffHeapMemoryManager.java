@@ -339,6 +339,20 @@ public class OffHeapMemoryManager implements AutoCloseable {
     }
 
     /**
+     * Returns the live native segment owned by this manager's Arena.
+     *
+     * <p>The returned segment is borrowed: callers must not close its scope and
+     * must not use it after this manager is released or closed. Its bounds and
+     * confined-thread ownership remain enforced by the Foreign Memory API.
+     *
+     * @throws IllegalStateException if memory is not allocated or has been released
+     */
+    public MemorySegment getMemorySegment() {
+        ensureAllocated();
+        return segment;
+    }
+
+    /**
      * Returns the total currently allocated size in bytes, or {@code 0} if not allocated.
      */
     public long getByteSize() {

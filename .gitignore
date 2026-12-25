@@ -1,6 +1,7 @@
 # Maven
 target/
 *.class
+native/panamamatrix.dll
 
 # IDE files
 .idea/

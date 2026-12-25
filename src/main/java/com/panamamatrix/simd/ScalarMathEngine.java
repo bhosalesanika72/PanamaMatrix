@@ -68,6 +68,71 @@ public class ScalarMathEngine {
         return result;
     }
 
+    /**
+     * Sums the values in an array. The sum of an empty array is {@code 0.0f}.
+     *
+     * @throws IllegalArgumentException if {@code values} is {@code null}
+     */
+    public float sum(float[] values) {
+        validateValues(values);
+        double result = 0.0;
+        for (float value : values) {
+            result += value;
+        }
+        return (float) result;
+    }
+
+    /**
+     * Returns the arithmetic mean of the values.
+     *
+     * @throws IllegalArgumentException if {@code values} is null or empty
+     */
+    public float average(float[] values) {
+        validateNonEmpty(values, "average");
+        return sum(values) / values.length;
+    }
+
+    /**
+     * Returns the smallest value in the array.
+     *
+     * @throws IllegalArgumentException if {@code values} is null or empty
+     */
+    public float minimum(float[] values) {
+        validateNonEmpty(values, "minimum");
+        float result = values[0];
+        for (int i = 1; i < values.length; i++) {
+            result = Math.min(result, values[i]);
+        }
+        return result;
+    }
+
+    /**
+     * Returns the largest value in the array.
+     *
+     * @throws IllegalArgumentException if {@code values} is null or empty
+     */
+    public float maximum(float[] values) {
+        validateNonEmpty(values, "maximum");
+        float result = values[0];
+        for (int i = 1; i < values.length; i++) {
+            result = Math.max(result, values[i]);
+        }
+        return result;
+    }
+
+    private void validateValues(float[] values) {
+        if (values == null) {
+            throw new IllegalArgumentException("Input array must not be null.");
+        }
+    }
+
+    private void validateNonEmpty(float[] values, String operation) {
+        validateValues(values);
+        if (values.length == 0) {
+            throw new IllegalArgumentException("Cannot calculate " + operation + " of an empty array.");
+        }
+    }
+
     private void validateArrays(float[] a, float[] b) {
         if (a == null || b == null) {
             throw new IllegalArgumentException("Input arrays must not be null.");
