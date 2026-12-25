@@ -14,6 +14,11 @@ public class PricingInput {
     public PricingInput(double underlyingPrice, double strikePrice,
                         double volatility, double riskFreeRate,
                         double timeToExpiryYears) {
+        if (!Double.isFinite(underlyingPrice) || !Double.isFinite(strikePrice)
+                || !Double.isFinite(volatility) || !Double.isFinite(riskFreeRate)
+                || !Double.isFinite(timeToExpiryYears)) {
+            throw new IllegalArgumentException("Pricing inputs must be finite.");
+        }
         if (underlyingPrice <= 0 || strikePrice <= 0) {
             throw new IllegalArgumentException("Prices must be positive.");
         }
