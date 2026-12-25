@@ -315,6 +315,9 @@ public class SimdBenchmark {
             if (Float.isNaN(e) && Float.isNaN(a)) {
                 continue;
             }
+            if (Float.isNaN(e) || Float.isNaN(a)) {
+                return false;
+            }
             if (e == a) {
                 continue;
             }

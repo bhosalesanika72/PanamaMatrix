@@ -2,6 +2,9 @@ package com.panamamatrix.memory;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
@@ -288,6 +291,27 @@ class OffHeapMemoryManagerTest {
             assertEquals(1, stats.releaseCount());
             assertEquals(28L, stats.totalBytesAllocated());
             assertEquals(20L, stats.peakBytesAllocated());
+        }
+    }
+
+    @Test
+    void failedReallocationFromNonOwnerThreadPreservesExistingMemory() {
+        try (OffHeapMemoryManager manager = new OffHeapMemoryManager(2)) {
+            float[] original = {11.0f, 22.0f};
+            manager.writeFloats(original);
+
+            FutureTask<Void> reallocation = new FutureTask<>(() -> {
+                manager.reallocate(4);
+                return null;
+            });
+            new Thread(reallocation).start();
+
+            ExecutionException error = assertThrows(ExecutionException.class, reallocation::get);
+            assertInstanceOf(java.lang.WrongThreadException.class, error.getCause());
+            assertEquals(2, manager.getElementCount());
+            assertArrayEquals(original, manager.readAllFloats());
+            assertEquals(1, manager.getStats().allocationCount());
+            assertEquals(0, manager.getStats().releaseCount());
         }
     }
 

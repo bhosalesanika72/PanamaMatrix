@@ -255,6 +255,23 @@ class SimdMathEngineTest {
         assertThrows(IllegalArgumentException.class, () -> benchmark.runAll(new int[0], 0, 1));
     }
 
+    @Test
+    void benchmarkRejectsNaNMismatchBetweenScalarAndSimdResults() {
+        ScalarMathEngine scalarWithNaN = new ScalarMathEngine() {
+            @Override
+            public float[] add(float[] a, float[] b) {
+                float[] result = new float[a.length];
+                java.util.Arrays.fill(result, Float.NaN);
+                return result;
+            }
+        };
+        SimdBenchmark benchmark = new SimdBenchmark(scalarWithNaN, simd);
+
+        IllegalStateException error = assertThrows(
+                IllegalStateException.class, () -> benchmark.compareAdd(9, 0, 1));
+        assertTrue(error.getMessage().contains("results differed"));
+    }
+
     // ---- Helpers ----
 
     private void assertAllOperationsMatchScalar(float[] a, float[] b) {
