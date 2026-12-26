@@ -9,9 +9,9 @@ PanamaMatrix is a Java 25 Maven project exploring the Foreign Function & Memory 
 1. **Foreign Memory Manager** — allocates float storage in a confined `Arena`, supports checked reads and writes, and releases native memory deterministically.
 2. **SIMD Math Engine** — uses `FloatVector.SPECIES_256` for arithmetic and reductions, handles scalar tail elements, and includes scalar, financial, and off-heap processors plus a benchmark.
 3. **Native C arithmetic** — builds a native DLL and calls float add, subtract, multiply, divide, and sum functions through the Java 25 FFM API.
-4. **Native pricing integration** — calls C implementations of the normal PDF/CDF, Black–Scholes call/put pricing, and seeded Monte Carlo pricing. `NativePricingEngine` binds functions with `Linker`, `SymbolLookup`, `FunctionDescriptor`, and `MethodHandle`; call-scoped confined `Arena`s own result segments and close deterministically. `PricingService` routes pricing requests through this engine.
+4. **Native pricing integration** — calls C implementations of the normal PDF/CDF, Black–Scholes call/put pricing, and seeded Monte Carlo pricing. `NativePricingEngine` binds functions with `Linker`, `SymbolLookup`, `FunctionDescriptor`, and `MethodHandle`; call-scoped confined `Arena`s own result segments and close deterministically. `PricingService` selects configured `BlackScholesPricingModel` instances through the existing `PricingModel` contract and routes Monte Carlo requests through the same engine.
 
-If the native pricing library cannot be loaded, `NativePricingEngine` uses equivalent Java implementations and includes the selected backend in its status/model description. `NativeMathEngine` remains the strict native-only arithmetic API. Pricing inputs reject non-finite values; pricing methods validate option type and Monte Carlo path count.
+If the native pricing library cannot be loaded, `NativePricingEngine` uses equivalent Java implementations and includes the selected backend in its status/model description. `NativeMathEngine` remains the strict native-only arithmetic API. The normal CDF uses a polynomial approximation; the Java fallback uses the same approximation for consistent results. Pricing inputs reject non-finite values; pricing methods validate option type and Monte Carlo path count and report non-finite prices as arithmetic errors.
 
 ## Requirements and native build
 
@@ -67,13 +67,118 @@ One run on Windows 11 x64, JDK 25.0.5.1, for 1,000,000 paths reported:
 
 | Implementation | Median time | Throughput |
 | --- | ---: | ---: |
-| Native C | 70.01 ms | 14.28 million paths/s |
-| Java fallback | 37.33 ms | 26.79 million paths/s |
+| Native C | 61.08 ms | 16.37 million paths/s |
+| Java fallback | 45.53 ms | 21.96 million paths/s |
 
-Prices agreed to 12 decimal places for the same seed. In this measurement, Java's optimized math routines were about 1.87x faster; native execution is not assumed to be faster for every workload. Results varied across repeated runs and depend on compiler, JVM warmup, and hardware.
+Prices agreed to 12 decimal places for the same seed. In this measurement, Java's optimized math routines were about 1.34x faster; native execution is not assumed to be faster for every workload. Results varied across repeated runs and depend on compiler, JVM warmup, and hardware.
 
 Run the interactive Module 1 demo from PowerShell after building:
 
 ```powershell
 java --enable-native-access=ALL-UNNAMED --add-modules jdk.incubator.vector --class-path target/classes com.panamamatrix.Main
 ```
+
+## Module 4: Performance Optimization and Benchmarking
+
+Module 4 provides a repeatable benchmark harness for comparable heap, off-heap,
+scalar, SIMD, and native-C calculations. It uses the implementation classes from
+Modules 1–3 rather than replacing them:
+
+- `BenchmarkConfiguration` configures input sizes and benchmark iterations.
+- `ComputationBenchmark` compares Heap + Scalar, Heap + SIMD,
+  Off-Heap + Scalar, Off-Heap + SIMD, and batched Native C.
+- `MemoryBenchmark` compares heap copying with arena-owned off-heap copy/write
+  operations and reports GC/heap snapshots.
+- `BenchmarkResult` records average, minimum, maximum, throughput, heap usage,
+  GC count/time, and numerical agreement.
+- `BenchmarkReportGenerator` produces a text report and CSV.
+- `PerformanceBenchmark` coordinates all benchmark runs.
+
+The benchmark calculation is `result[i] = left[i] * right[i] + third[i]`, followed
+by a sum of the result values. All implementations receive identical deterministic
+input and are checked against the scalar reference. Native C uses one batched
+downcall through the Panama Linker API; data is reused by a confined arena.
+
+### Run Module 4
+
+```powershell
+mvn clean test
+
+java --enable-native-access=ALL-UNNAMED `
+  --add-modules jdk.incubator.vector `
+  -D"panamamatrix.benchmark.warmup=3" `
+  -D"panamamatrix.benchmark.iterations=5" `
+  -D"panamamatrix.benchmark.sizes=1000,10000,100000,1000000" `
+  -cp target/classes com.panamamatrix.benchmark.PerformanceBenchmark `
+  target/module4-results.csv
+```
+
+Default input sizes are 1,000, 10,000, 100,000, and 1,000,000 elements.
+System properties change the configuration without source changes:
+
+- `panamamatrix.benchmark.warmup`
+- `panamamatrix.benchmark.iterations`
+- `panamamatrix.benchmark.sizes`
+
+### Optimization and memory safety
+
+- Scalar processing is retained as the correctness baseline.
+- SIMD processing uses the existing 256-bit vector species and scalar tail cleanup.
+- Off-heap inputs and results are allocated once per benchmark size and reused.
+- Confined arenas are closed with try-with-resources; native segments are never
+  closed or used after manager release.
+- Native array work is batched in `panama_multiply_add`, avoiding one Java-to-C
+  downcall for every array element.
+- Warm-up iterations precede measurement. Minimum, maximum, and average elapsed
+  times are reported, and volatile sinks prevent dead-code elimination.
+- Heap and GC values are observations from `Runtime` and
+  `ManagementFactory`; off-heap memory does not remove JVM or GC overhead.
+
+### Interpreting results
+
+Throughput is operations per second, with one array element treated as one
+operation. Relative speedup is baseline execution time divided by implementation
+execution time. A value above `1.0x` is faster than the baseline; below `1.0x`
+is slower. Different machines, JVM configurations, JIT warmup, and native compiler
+flags can change results. This harness does not guarantee a particular speedup.
+
+### Actual local benchmark
+
+Run on Windows 11 x64, JDK 25.0.5.1, Java HotSpot(TM) 64-Bit Server VM,
+with 3 warm-up and 5 measured iterations. The following values are actual
+measurements from this project:
+
+| Size | Implementation | Avg time | Throughput | Speedup vs Heap + Scalar |
+| ---: | --- | ---: | ---: | ---: |
+| 1,000 | Heap + Scalar | 0.057 ms | 17.66 million/s | 1.00x |
+| 1,000 | Heap + SIMD | 0.671 ms | 1.49 million/s | 0.08x |
+| 1,000 | Off-Heap + Scalar | 0.610 ms | 1.64 million/s | 0.09x |
+| 1,000 | Off-Heap + SIMD | 0.744 ms | 1.34 million/s | 0.08x |
+| 1,000 | Native C | 0.010 ms | 100.40 million/s | 5.69x |
+| 10,000 | Heap + Scalar | 0.347 ms | 28.84 million/s | 1.00x |
+| 10,000 | Heap + SIMD | 2.975 ms | 3.36 million/s | 0.12x |
+| 10,000 | Off-Heap + Scalar | 3.896 ms | 2.57 million/s | 0.09x |
+| 10,000 | Off-Heap + SIMD | 1.944 ms | 5.14 million/s | 0.18x |
+| 10,000 | Native C | 0.025 ms | 397.77 million/s | 13.79x |
+| 100,000 | Heap + Scalar | 1.064 ms | 93.98 million/s | 1.00x |
+| 100,000 | Heap + SIMD | 4.409 ms | 22.68 million/s | 0.24x |
+| 100,000 | Off-Heap + Scalar | 2.477 ms | 40.37 million/s | 0.43x |
+| 100,000 | Off-Heap + SIMD | 5.918 ms | 16.90 million/s | 0.18x |
+| 100,000 | Native C | 0.113 ms | 883.39 million/s | 9.40x |
+| 1,000,000 | Heap + Scalar | 6.106 ms | 163.77 million/s | 1.00x |
+| 1,000,000 | Heap + SIMD | 3.977 ms | 251.46 million/s | 1.54x |
+| 1,000,000 | Off-Heap + Scalar | 1.372 ms | 728.88 million/s | 4.45x |
+| 1,000,000 | Off-Heap + SIMD | 14.548 ms | 68.74 million/s | 0.42x |
+| 1,000,000 | Native C | 1.447 ms | 691.22 million/s | 4.22x |
+
+The generated CSV is `target/module4-results.csv`. Local GC observations in this
+run included no measured collections for most sizes and 1–2 collections at
+1,000,000 elements for heap workloads. These measurements depend on JIT state,
+CPU, memory, and the benchmark runner and are not guarantees.
+
+Known limitations: the harness is not JMH and may be affected by microbenchmark
+effects, JVM warm-up, and coarse GC sampling. Native availability is required
+for native C cases. Allocation and initialization are kept outside measured loops
+where practical, but heap implementations allocate their result arrays inside the
+calculation. The benchmark is a workload-specific comparison, not a complete
+application or pricing performance profile.

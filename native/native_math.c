@@ -69,7 +69,7 @@ static double black_scholes_price(
     }
 
     const double volatility_time = volatility * sqrt(time);
-    const double d1 = (log(spot / strike)
+    const double d1 = (log(spot) - log(strike)
             + (rate + 0.5 * volatility * volatility) * time) / volatility_time;
     const double d2 = d1 - volatility_time;
     if (option_type == PANAMA_OPTION_CALL) {
@@ -140,6 +140,29 @@ PANAMA_EXPORT panama_status panama_sum(
         total += values[i];
     }
     *result = (float) total;
+    return PANAMA_MATH_OK;
+}
+
+PANAMA_EXPORT panama_status panama_multiply_add(
+        const float *left,
+        const float *right,
+        const float *third,
+        float *result,
+        uint64_t length,
+        float *result_sum
+) {
+    if (result_sum == 0 || result == 0
+            || (length > 0 && (left == 0 || right == 0 || third == 0))) {
+        return PANAMA_MATH_INVALID_ARGUMENT;
+    }
+
+    double total = 0.0;
+    for (uint64_t i = 0; i < length; i++) {
+        const float value = left[i] * right[i] + third[i];
+        result[i] = value;
+        total += value;
+    }
+    *result_sum = (float) total;
     return PANAMA_MATH_OK;
 }
 

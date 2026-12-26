@@ -69,7 +69,7 @@ public final class NativePricingEngine {
     public double blackScholes(PricingInput input, OptionType optionType) {
         validatePricingArguments(input, optionType);
         if (bindings == null) {
-            return javaBlackScholes(input, optionType);
+            return requireFinitePrice("Black-Scholes", javaBlackScholes(input, optionType));
         }
         try (Arena arena = Arena.ofConfined()) {
             MemorySegment output = arena.allocate(ValueLayout.JAVA_DOUBLE);
@@ -89,7 +89,7 @@ public final class NativePricingEngine {
                 throw new IllegalStateException("Native Black-Scholes call failed.", error);
             }
             checkStatus("Black-Scholes", status);
-            return output.get(ValueLayout.JAVA_DOUBLE, 0);
+            return requireFinitePrice("Black-Scholes", output.get(ValueLayout.JAVA_DOUBLE, 0));
         }
     }
 
@@ -111,7 +111,8 @@ public final class NativePricingEngine {
             throw new IllegalArgumentException("Monte Carlo path count must be positive.");
         }
         if (bindings == null) {
-            return javaMonteCarloPrice(input, optionType, pathCount, seed);
+            return requireFinitePrice(
+                    "Monte Carlo", javaMonteCarloPrice(input, optionType, pathCount, seed));
         }
 
         try (Arena arena = Arena.ofConfined()) {
@@ -134,7 +135,7 @@ public final class NativePricingEngine {
                 throw new IllegalStateException("Native Monte Carlo pricing call failed.", error);
             }
             checkStatus("Monte Carlo pricing", status);
-            return output.get(ValueLayout.JAVA_DOUBLE, 0);
+            return requireFinitePrice("Monte Carlo", output.get(ValueLayout.JAVA_DOUBLE, 0));
         }
     }
 
@@ -164,6 +165,13 @@ public final class NativePricingEngine {
         }
         throw new IllegalStateException(
                 "Native " + operation + " failed with unknown status code " + status + ".");
+    }
+
+    private static double requireFinitePrice(String model, double price) {
+        if (!Double.isFinite(price)) {
+            throw new ArithmeticException(model + " calculation produced a non-finite price.");
+        }
+        return price;
     }
 
     private static void validatePricingArguments(PricingInput input, OptionType optionType) {
@@ -209,7 +217,7 @@ public final class NativePricingEngine {
         }
 
         double volatilityTime = volatility * Math.sqrt(time);
-        double d1 = (Math.log(spot / strike)
+        double d1 = (Math.log(spot) - Math.log(strike)
                 + (rate + 0.5 * volatility * volatility) * time) / volatilityTime;
         double d2 = d1 - volatilityTime;
         if (optionType == OptionType.CALL) {

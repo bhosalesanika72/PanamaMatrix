@@ -31,6 +31,7 @@ class NativePricingEngineTest {
     void matchesStandardNormalDistributionValuesAndJavaFallback() {
         assertEquals(0.3989422804014327, nativeEngine.normalPdf(0.0), 1e-14);
         assertEquals(0.5, nativeEngine.normalCdf(0.0), 1e-9);
+        assertEquals(0.841344746, nativeEngine.normalCdf(1.0), 8e-8);
         assertEquals(javaFallback.normalCdf(-1.25), nativeEngine.normalCdf(-1.25), 1e-14);
         assertEquals(javaFallback.normalPdf(2.0), nativeEngine.normalPdf(2.0), 1e-14);
     }
@@ -76,6 +77,12 @@ class NativePricingEngineTest {
         assertThrows(IllegalArgumentException.class, () -> nativeEngine.normalCdf(Double.NaN));
         assertThrows(IllegalArgumentException.class,
                 () -> new PricingInput(100.0, 100.0, 0.2, Double.POSITIVE_INFINITY, 1.0));
+        PricingInput unrepresentablePrice =
+                new PricingInput(1.0, 1e300, 0.0, -1000.0, 1.0);
+        assertThrows(ArithmeticException.class,
+                () -> nativeEngine.blackScholes(unrepresentablePrice, OptionType.PUT));
+        assertThrows(ArithmeticException.class,
+                () -> javaFallback.blackScholes(unrepresentablePrice, OptionType.PUT));
     }
 
     @Test
@@ -85,6 +92,10 @@ class NativePricingEngineTest {
 
         assertEquals(nativeEngine.blackScholes(input, OptionType.CALL),
                 service.priceBlackScholes(input, OptionType.CALL).getPrice());
+        assertEquals(5.57352602,
+                service.priceBlackScholes(input, OptionType.PUT).getPrice(), 2e-5);
+        assertTrue(service.priceBlackScholes(input, OptionType.CALL)
+                .getModelName().contains("CALL"));
         assertTrue(service.getStatus().contains("native C"));
 
         for (int i = 0; i < 100; i++) {

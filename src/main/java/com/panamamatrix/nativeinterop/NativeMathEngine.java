@@ -81,6 +81,37 @@ public final class NativeMathEngine {
         }
     }
 
+    /**
+     * Executes one batched native multiply-add operation and returns the sum of
+     * the resulting values. The caller owns and reuses all supplied segments.
+     */
+    public float multiplyAdd(
+            MemorySegment left,
+            MemorySegment right,
+            MemorySegment third,
+            MemorySegment result,
+            long length,
+            MemorySegment resultSum
+    ) {
+        if (left == null || right == null || third == null || result == null || resultSum == null) {
+            throw new IllegalArgumentException("Native memory segments must not be null.");
+        }
+        if (length < 0) {
+            throw new IllegalArgumentException("Native array length must be non-negative.");
+        }
+        int status;
+        try {
+            status = (int) bindings.multiplyAdd().invokeExact(
+                    left, right, third, result, length, resultSum);
+        } catch (RuntimeException | Error error) {
+            throw error;
+        } catch (Throwable error) {
+            throw new IllegalStateException("Native multiply-add call failed.", error);
+        }
+        checkStatus("batched multiply-add", status);
+        return resultSum.get(ValueLayout.JAVA_FLOAT, 0);
+    }
+
     private float invokeBinary(String operation, MethodHandle function, float left, float right) {
         try (Arena arena = Arena.ofConfined()) {
             MemorySegment output = arena.allocate(ValueLayout.JAVA_FLOAT);

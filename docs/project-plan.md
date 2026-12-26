@@ -1,19 +1,18 @@
 # Project Plan
 
 ## Objective
-Build a Java-based quantitative pricing engine and investigate the use of off-heap memory for handling numerical data.
+Build a Java 25 quantitative pricing engine that explores off-heap memory, SIMD calculations, and native financial pricing.
 
-## Planned implementation stages
-1. Project setup and requirements
-2. Financial input model and validation
-3. Pricing algorithm implementation
-4. Off-heap memory implementation using Java FFM API
-5. Testing and performance measurements
-6. Documentation and final demonstration
+## Implemented modules
+1. **Foreign Memory Manager** — allocate and manage off-heap float data with deterministic `Arena` cleanup.
+2. **SIMD Math Engine** — perform scalar, vectorized, and off-heap float calculations using the Java Vector API.
+3. **Native C arithmetic** — expose native float arithmetic and reduction functions through the Panama Linker API.
+4. **Native pricing integration** — expose normal PDF/CDF, Black-Scholes call/put pricing, and seeded Monte Carlo pricing in C; access them through Java FFM with Java fallback calculations.
+5. **Performance optimization and benchmarking** — compare heap/off-heap memory and scalar/SIMD/native batched calculations, report average/min/max time and throughput, and expose configurable sizes and GC/heap observations.
 
-## Open questions for the project mentor
-- Which financial instruments must be priced?
-- Which pricing model(s) are required?
-- Is a user interface or REST API expected?
-- Is a database required? If yes, which one?
-- Which Java version and performance targets are required?
+## Build and validation
+- JDK 25 and Maven.
+- On Windows x64, MSYS2 UCRT64 GCC builds the native DLL during Maven's `generate-resources` phase.
+- `mvn clean test` validates all modules, native calls, fallback pricing, and Java/native calculation agreement.
+- `NativePricingBenchmark` compares native and Java Monte Carlo throughput; performance is measured on the host and is not guaranteed to favor native execution.
+- `PerformanceBenchmark` runs Module 4 and writes `target/module4-results.csv`; native and Java results are validated before benchmark reporting.

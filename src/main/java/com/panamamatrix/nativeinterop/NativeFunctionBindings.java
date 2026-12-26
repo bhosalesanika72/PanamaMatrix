@@ -23,6 +23,10 @@ public final class NativeFunctionBindings {
     private static final FunctionDescriptor SUM_DESCRIPTOR =
             FunctionDescriptor.of(ValueLayout.JAVA_INT,
                     ValueLayout.ADDRESS, cLongLongLayout(), ValueLayout.ADDRESS);
+    private static final FunctionDescriptor MULTIPLY_ADD_DESCRIPTOR =
+            FunctionDescriptor.of(ValueLayout.JAVA_INT,
+                    ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.ADDRESS,
+                    ValueLayout.ADDRESS, cLongLongLayout(), ValueLayout.ADDRESS);
     private static final FunctionDescriptor DOUBLE_OPERATION_DESCRIPTOR =
             FunctionDescriptor.of(ValueLayout.JAVA_INT,
                     ValueLayout.JAVA_DOUBLE, ValueLayout.ADDRESS);
@@ -44,6 +48,7 @@ public final class NativeFunctionBindings {
     private final MethodHandle multiply;
     private final MethodHandle divide;
     private final MethodHandle sum;
+    private final MethodHandle multiplyAdd;
     private final MethodHandle normalPdf;
     private final MethodHandle normalCdf;
     private final MethodHandle blackScholes;
@@ -67,6 +72,7 @@ public final class NativeFunctionBindings {
         multiply = bind(lookup, "panama_multiply", BINARY_OPERATION_DESCRIPTOR);
         divide = bind(lookup, "panama_divide", BINARY_OPERATION_DESCRIPTOR);
         sum = bind(lookup, "panama_sum", SUM_DESCRIPTOR);
+        multiplyAdd = bind(lookup, "panama_multiply_add", MULTIPLY_ADD_DESCRIPTOR);
         normalPdf = bind(lookup, "panama_normal_pdf", DOUBLE_OPERATION_DESCRIPTOR);
         normalCdf = bind(lookup, "panama_normal_cdf", DOUBLE_OPERATION_DESCRIPTOR);
         blackScholes = bind(lookup, "panama_black_scholes", BLACK_SCHOLES_DESCRIPTOR);
@@ -91,6 +97,10 @@ public final class NativeFunctionBindings {
 
     MethodHandle sum() {
         return sum;
+    }
+
+    MethodHandle multiplyAdd() {
+        return multiplyAdd;
     }
 
     MethodHandle normalPdf() {

@@ -1,9 +1,6 @@
 package com.panamamatrix.model;
 
-/**
- * Holds the input values required by a pricing calculation.
- * Add fields only after confirming the required pricing model.
- */
+/** Validated market and contract inputs shared by pricing models. */
 public class PricingInput {
     private final double underlyingPrice;
     private final double strikePrice;

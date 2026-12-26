@@ -3,12 +3,16 @@ package com.panamamatrix.service;
 import com.panamamatrix.model.PricingInput;
 import com.panamamatrix.model.PricingResult;
 import com.panamamatrix.nativeinterop.NativePricingEngine;
+import com.panamamatrix.pricing.BlackScholesPricingModel;
 import com.panamamatrix.pricing.OptionType;
+import com.panamamatrix.pricing.PricingModel;
 
 /** Coordinates pricing operations using the native engine when available. */
 public class PricingService {
 
     private final NativePricingEngine pricingEngine;
+    private final PricingModel callModel;
+    private final PricingModel putModel;
 
     public PricingService() {
         this(new NativePricingEngine());
@@ -19,6 +23,8 @@ public class PricingService {
             throw new IllegalArgumentException("NativePricingEngine must not be null.");
         }
         this.pricingEngine = pricingEngine;
+        callModel = new BlackScholesPricingModel(pricingEngine, OptionType.CALL);
+        putModel = new BlackScholesPricingModel(pricingEngine, OptionType.PUT);
     }
 
     public String getStatus() {
@@ -26,9 +32,10 @@ public class PricingService {
     }
 
     public PricingResult priceBlackScholes(PricingInput input, OptionType optionType) {
-        return new PricingResult(
-                pricingEngine.blackScholes(input, optionType),
-                "Black-Scholes (" + pricingEngine.getBackendDescription() + ")");
+        if (optionType == null) {
+            throw new IllegalArgumentException("Option type must not be null.");
+        }
+        return (optionType == OptionType.CALL ? callModel : putModel).calculate(input);
     }
 
     public PricingResult priceMonteCarlo(
