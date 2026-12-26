@@ -31,6 +31,61 @@ From PowerShell in the project root:
 mvn clean test
 ```
 
+## Frontend dashboard
+
+The React/Vite frontend is a separate application in `frontend`. It visualizes
+the recorded Module 4 CSV benchmark data and provides a Black–Scholes input
+form. The current Java project is a command-line application: it does **not**
+expose HTTP endpoints, so the pricing form remains disabled until an HTTP API is
+implemented and configured. The frontend does not invent pricing values or
+benchmark data.
+
+Requirements: Node.js 20.19+ (or 22.12+) and npm.
+
+From PowerShell:
+
+```powershell
+Set-Location frontend
+npm install
+Copy-Item .env.example .env
+npm run dev
+```
+
+Open the local URL printed by Vite (normally `http://localhost:5173`).
+`npm run build` creates the production bundle in `frontend/dist`.
+
+The dashboard loads the checked-in frontend snapshot at
+`frontend/public/data/module4-results.csv`, copied from the actual
+`target/module4-results.csv` report. To refresh it after running
+`PerformanceBenchmark`, copy the newly generated CSV:
+
+```powershell
+Copy-Item ..\target\module4-results.csv .\public\data\module4-results.csv -Force
+```
+
+### Pricing API integration status
+
+No HTTP server, REST controller, or web framework exists in the Java backend.
+Pricing is currently exposed only through `PricingService`; its
+`PricingResult` contains a price and model name, and does not include Greeks.
+The React calculator sends no request unless both frontend environment values
+are set:
+
+- `VITE_PRICING_API_URL`: backend base URL.
+- `VITE_PRICING_ENDPOINT`: the actual pricing route implemented by the backend
+  (leave blank until that route exists; the frontend does not assume a path).
+
+After implementing the route, the frontend expects a JSON `POST` request with
+`underlyingPrice`, `strikePrice`, `volatility`, `riskFreeRate`,
+`timeToExpiryYears`, and `optionType` (`CALL` or `PUT`). Volatility and rate
+are sent as decimal fractions. The response must include numeric `price` and
+string `modelName`, matching the existing Java result model. Selecting
+“Call + Put” sends one request per option type. Configure CORS for the Vite
+origin (or use a same-origin reverse proxy) in the backend. Option Greeks need
+an explicit backend result/API extension before they can be displayed.
+
+Restart Vite after changing `.env` values.
+
 The native tests verify DLL loading, all arithmetic and pricing downcalls, Java/native result agreement, invalid inputs, Java fallback, deterministic Monte Carlo results, and repeated calls with scoped native-memory cleanup.
 
 To inspect the built DLL's exports from PowerShell:

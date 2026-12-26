@@ -3,6 +3,10 @@ target/
 *.class
 native/panamamatrix.dll
 
+# Frontend
+node_modules/
+frontend/dist/
+
 # IDE files
 .idea/
 .vscode/
