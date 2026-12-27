@@ -63,26 +63,37 @@ The dashboard loads the checked-in frontend snapshot at
 Copy-Item ..\target\module4-results.csv .\public\data\module4-results.csv -Force
 ```
 
-### Pricing API integration status
+### Pricing API
 
-No HTTP server, REST controller, or web framework exists in the Java backend.
-Pricing is currently exposed only through `PricingService`; its
-`PricingResult` contains a price and model name, and does not include Greeks.
-The React calculator sends no request unless both frontend environment values
-are set:
+The Spring Boot API exposes the existing `PricingService` as a REST endpoint.
+Its `PricingResult` contains a price and model name, and does not include Greeks.
+The frontend defaults to this local API; override either value as needed:
 
-- `VITE_PRICING_API_URL`: backend base URL.
-- `VITE_PRICING_ENDPOINT`: the actual pricing route implemented by the backend
-  (leave blank until that route exists; the frontend does not assume a path).
+- `VITE_PRICING_API_URL`: backend base URL (default `http://localhost:8081`).
+- `VITE_PRICING_ENDPOINT`: pricing route (default
+  `/api/pricing/black-scholes`).
 
-After implementing the route, the frontend expects a JSON `POST` request with
+The endpoint accepts a JSON `POST` request with
 `underlyingPrice`, `strikePrice`, `volatility`, `riskFreeRate`,
 `timeToExpiryYears`, and `optionType` (`CALL` or `PUT`). Volatility and rate
-are sent as decimal fractions. The response must include numeric `price` and
-string `modelName`, matching the existing Java result model. Selecting
-“Call + Put” sends one request per option type. Configure CORS for the Vite
-origin (or use a same-origin reverse proxy) in the backend. Option Greeks need
-an explicit backend result/API extension before they can be displayed.
+are decimal fractions. The response contains numeric `price` and string
+`modelName`, matching the existing Java result model. Selecting
+“Call + Put” sends one request per option type. CORS allows the Vite origin
+`http://localhost:5174`. Option Greeks need an explicit backend result/API
+extension before they can be displayed.
+
+Start the pricing API in one PowerShell window:
+
+```powershell
+mvn spring-boot:run
+```
+
+Start the frontend in another:
+
+```powershell
+Set-Location frontend
+npm run dev -- --port 5174
+```
 
 Restart Vite after changing `.env` values.
 

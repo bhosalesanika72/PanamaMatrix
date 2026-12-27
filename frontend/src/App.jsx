@@ -25,8 +25,8 @@ const colors = {
   'Off-heap memory copy': '#49d6b2',
 };
 
-const pricingApiUrl = import.meta.env.VITE_PRICING_API_URL?.trim() ?? '';
-const pricingEndpoint = import.meta.env.VITE_PRICING_ENDPOINT?.trim() ?? '';
+const pricingApiUrl = import.meta.env.VITE_PRICING_API_URL?.trim() || 'http://localhost:8081';
+const pricingEndpoint = import.meta.env.VITE_PRICING_ENDPOINT?.trim() || '/api/pricing/black-scholes';
 const pricingConfigured = Boolean(pricingApiUrl && pricingEndpoint);
 
 function Icon({ name, size = 18 }) {
@@ -381,56 +381,51 @@ function PricingPage() {
 
   return (
     <div className="page-content">
-      <SectionTitle eyebrow="PRICING WORKSPACE" title="Option pricing"
-        description="Black–Scholes valuation through the configured pricing service." />
+      <SectionTitle title="Option pricing"
+        description="Calculate a Black–Scholes call or put price." />
       <div className="pricing-layout">
         <form className="panel pricing-form" onSubmit={calculate}>
           <div className="panel-heading">
-            <div><span className="panel-kicker">CONTRACT & MARKET</span><h3>Pricing inputs</h3></div>
-            <span className="form-step">01 / 02</span>
+            <h3>Inputs</h3>
           </div>
           <label className="field-label">Option type</label>
           <div className="option-toggle" role="group" aria-label="Option type">
             {[['CALL', 'Call'], ['PUT', 'Put'], ['BOTH', 'Call + Put']].map(([value, label]) => (
               <button className={option === value ? 'active' : ''} key={value} type="button"
-                onClick={() => { setOption(value); setResults(null); }}>
+                onClick={() => { setOption(value); setResults(null); setError(''); }}>
                 {label}
               </button>
             ))}
           </div>
           <div className="form-grid">
             <label className="form-field">
-              <span>Underlying price <em>USD</em></span>
+              <span>Underlying price</span>
               <div className="input-wrap"><span>$</span><input name="underlyingPrice" type="number" min="0.0001" step="any" value={inputs.underlyingPrice} onChange={updateInput} required /></div>
             </label>
             <label className="form-field">
-              <span>Strike price <em>USD</em></span>
+              <span>Strike price</span>
               <div className="input-wrap"><span>$</span><input name="strikePrice" type="number" min="0.0001" step="any" value={inputs.strikePrice} onChange={updateInput} required /></div>
             </label>
             <label className="form-field">
-              <span>Volatility <em>annualized</em></span>
+              <span>Volatility</span>
               <div className="input-wrap"><input name="volatilityPercent" type="number" min="0" step="any" value={inputs.volatilityPercent} onChange={updateInput} required /><span>%</span></div>
             </label>
             <label className="form-field">
-              <span>Risk-free rate <em>annualized</em></span>
+              <span>Risk-free rate</span>
               <div className="input-wrap"><input name="ratePercent" type="number" step="any" value={inputs.ratePercent} onChange={updateInput} required /><span>%</span></div>
             </label>
             <label className="form-field full-width">
-              <span>Time to expiry <em>in years</em></span>
-              <div className="input-wrap"><Icon name="clock" size={16} /><input name="timeToExpiryYears" type="number" min="0" step="any" value={inputs.timeToExpiryYears} onChange={updateInput} required /><span>years</span></div>
+              <span>Time to expiry</span>
+              <div className="input-wrap"><input name="timeToExpiryYears" type="number" min="0" step="any" value={inputs.timeToExpiryYears} onChange={updateInput} required /><span>years</span></div>
             </label>
           </div>
-          <div className="input-summary">
-            <span>Model</span><strong>Black–Scholes</strong>
-            <span>Output</span><strong>Option value · USD</strong>
-          </div>
           <button className="primary-button calculate-button" type="submit" disabled={!pricingConfigured || loading}>
-            {loading ? <><span className="spinner" />Calculating…</> : <>Calculate price <Icon name="arrow" size={17} /></>}
+            {loading ? <><span className="spinner" />Calculating…</> : 'Calculate price'}
           </button>
           {!pricingConfigured && (
             <div className="notice notice-warning" role="status">
               <strong>Pricing API not configured</strong>
-              <span>The Java project currently has no HTTP server or pricing endpoint. Configure the endpoint after implementing it; this calculator will not display simulated values.</span>
+              <span>Set VITE_PRICING_API_URL and VITE_PRICING_ENDPOINT to connect the calculator to the Java pricing service.</span>
             </div>
           )}
           {error && <div className="notice notice-error" role="alert">{error}</div>}
@@ -438,34 +433,28 @@ function PricingPage() {
 
         <div className="panel result-panel">
           <div className="panel-heading">
-            <div><span className="panel-kicker">LIVE VALUATION</span><h3>Pricing results</h3></div>
-            <span className={`status-pill ${results ? 'status-live' : ''}`}><i />{results ? 'Calculated' : 'Awaiting request'}</span>
+            <h3>Result</h3>
+            {loading && <span className="result-status" role="status" aria-live="polite">Calculating…</span>}
           </div>
           {results ? (
             <div className="result-cards">
               {results.map((result) => (
                 <div className="result-card" key={result.optionType}>
-                  <div className="result-card-top"><span>{result.optionType === 'CALL' ? 'Call option' : 'Put option'}</span><span className={`option-badge ${result.optionType.toLowerCase()}`}>{result.optionType}</span></div>
+                  <div className="result-card-top">{result.optionType === 'CALL' ? 'Call' : 'Put'}</div>
                   <strong>${result.price.toFixed(4)}</strong>
                   <span className="result-model">{result.modelName}</span>
                 </div>
               ))}
             </div>
-          ) : (
-            <div className="result-empty">
-              <div className="result-orbit"><span>∑</span></div>
-              <strong>Your valuation will appear here</strong>
-              <p>Submit an option calculation when a pricing API is available. No sample or placeholder price is shown.</p>
-              <div className="result-checklist"><span><Icon name="check" size={15} />Validated market inputs</span><span><Icon name="check" size={15} />Java pricing engine integration</span></div>
+          ) : loading ? (
+            <div className="result-empty" role="status" aria-live="polite">
+              <span className="spinner" />
+              <span>Calculating price…</span>
             </div>
+          ) : (
+            <div className="result-empty">Enter values and calculate a price.</div>
           )}
-          <div className="greeks-unavailable"><span className="greek-symbol">Δ</span><div><strong>Option Greeks</strong><p>Not returned by the current Java PricingResult model.</p></div><span className="unavailable-tag">Not available</span></div>
-          <div className="result-footer"><Icon name="bolt" size={15} /><span>Pricing backend status is not exposed over HTTP by the current project.</span></div>
         </div>
-      </div>
-      <div className="integration-note panel">
-        <div className="note-icon"><Icon name="sliders" /></div>
-        <div><strong>Backend integration requirements</strong><p>Add an HTTP endpoint that accepts the Java <code>PricingInput</code> fields plus <code>optionType</code> and returns <code>{'{ price, modelName }'}</code>. Greeks require extending the pricing result. See the frontend integration notes in README.</p></div>
       </div>
     </div>
   );
