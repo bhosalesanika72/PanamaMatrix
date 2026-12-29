@@ -33,12 +33,11 @@ mvn clean test
 
 ## Frontend dashboard
 
-The React/Vite frontend is a separate application in `frontend`. It visualizes
-the recorded Module 4 CSV benchmark data and provides a Black–Scholes input
-form. The current Java project is a command-line application: it does **not**
-expose HTTP endpoints, so the pricing form remains disabled until an HTTP API is
-implemented and configured. The frontend does not invent pricing values or
-benchmark data.
+The React/Vite frontend is a separate application in `frontend`. Its dashboard
+summarizes the Java pricing, SIMD, off-heap memory, and native C modules; the
+benchmark and memory pages display only values from the recorded Module 4 CSV
+snapshot. The option-pricing page is informational: this frontend does not call
+a backend or display sample financial results.
 
 Requirements: Node.js 20.19+ (or 22.12+) and npm.
 
@@ -47,7 +46,6 @@ From PowerShell:
 ```powershell
 Set-Location frontend
 npm install
-Copy-Item .env.example .env
 npm run dev
 ```
 
@@ -63,39 +61,8 @@ The dashboard loads the checked-in frontend snapshot at
 Copy-Item ..\target\module4-results.csv .\public\data\module4-results.csv -Force
 ```
 
-### Pricing API
-
-The Spring Boot API exposes the existing `PricingService` as a REST endpoint.
-Its `PricingResult` contains a price and model name, and does not include Greeks.
-The frontend defaults to this local API; override either value as needed:
-
-- `VITE_PRICING_API_URL`: backend base URL (default `http://localhost:8081`).
-- `VITE_PRICING_ENDPOINT`: pricing route (default
-  `/api/pricing/black-scholes`).
-
-The endpoint accepts a JSON `POST` request with
-`underlyingPrice`, `strikePrice`, `volatility`, `riskFreeRate`,
-`timeToExpiryYears`, and `optionType` (`CALL` or `PUT`). Volatility and rate
-are decimal fractions. The response contains numeric `price` and string
-`modelName`, matching the existing Java result model. Selecting
-“Call + Put” sends one request per option type. CORS allows the Vite origin
-`http://localhost:5174`. Option Greeks need an explicit backend result/API
-extension before they can be displayed.
-
-Start the pricing API in one PowerShell window:
-
-```powershell
-mvn spring-boot:run
-```
-
-Start the frontend in another:
-
-```powershell
-Set-Location frontend
-npm run dev -- --port 5174
-```
-
-Restart Vite after changing `.env` values.
+The frontend does not require the Java project to be running. Use `npm run
+build` to create the production bundle in `frontend/dist`.
 
 The native tests verify DLL loading, all arithmetic and pricing downcalls, Java/native result agreement, invalid inputs, Java fallback, deterministic Monte Carlo results, and repeated calls with scoped native-memory cleanup.
 

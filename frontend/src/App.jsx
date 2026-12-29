@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import axios from 'axios';
 
 const pages = [
-  { id: 'overview', label: 'Overview', icon: 'grid' },
-  { id: 'pricing', label: 'Option pricing', icon: 'sliders' },
-  { id: 'benchmarks', label: 'Performance', icon: 'chart' },
+  { id: 'overview', label: 'Dashboard', icon: 'grid' },
+  { id: 'pricing', label: 'Option Pricing', icon: 'sliders' },
+  { id: 'benchmarks', label: 'Performance Benchmark', icon: 'chart' },
+  { id: 'memory', label: 'Memory Analysis', icon: 'memory' },
+  { id: 'about', label: 'About Project', icon: 'info' },
 ];
 
 const sizeOptions = [1000, 10000, 100000, 1000000];
@@ -24,10 +25,6 @@ const colors = {
   'Heap memory copy': '#91a3b8',
   'Off-heap memory copy': '#49d6b2',
 };
-
-const pricingApiUrl = import.meta.env.VITE_PRICING_API_URL?.trim() || 'http://localhost:8081';
-const pricingEndpoint = import.meta.env.VITE_PRICING_ENDPOINT?.trim() || '/api/pricing/black-scholes';
-const pricingConfigured = Boolean(pricingApiUrl && pricingEndpoint);
 
 function Icon({ name, size = 18 }) {
   const shared = {
@@ -50,6 +47,8 @@ function Icon({ name, size = 18 }) {
     check: <path d="m5 12 4 4L19 6" />,
     clock: <><circle cx="12" cy="12" r="8.5" /><path d="M12 7v5l3.5 2" /></>,
     bolt: <path d="m13 2-9 12h7l-1 8 10-13h-7l1-7Z" />,
+    memory: <><rect x="5" y="5" width="14" height="14" rx="2" /><path d="M9 9h6v6H9zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3" /></>,
+    info: <><circle cx="12" cy="12" r="9" /><path d="M12 11v5m0-8h.01" /></>,
   };
   return <svg {...shared}>{paths[name] ?? paths.grid}</svg>;
 }
@@ -121,8 +120,12 @@ function useBenchmarkData() {
     let active = true;
     setLoading(true);
     setError('');
-    axios.get(`/data/module4-results.csv?v=${refreshKey}`)
-      .then(({ data }) => {
+    fetch(`/data/module4-results.csv?v=${refreshKey}`)
+      .then((response) => {
+        if (!response.ok) throw new Error(`Request failed with status ${response.status}`);
+        return response.text();
+      })
+      .then((data) => {
         if (active) setRows(parseCsv(data));
       })
       .catch((requestError) => {
@@ -318,171 +321,46 @@ function MiniBars({ rows, size }) {
 }
 
 function PricingPage() {
-  const [option, setOption] = useState('CALL');
-  const [inputs, setInputs] = useState({
-    underlyingPrice: '100',
-    strikePrice: '105',
-    volatilityPercent: '24',
-    ratePercent: '4.5',
-    timeToExpiryYears: '0.75',
-  });
-  const [results, setResults] = useState(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
-
-  const updateInput = (event) => {
-    setInputs((current) => ({ ...current, [event.target.name]: event.target.value }));
-    setResults(null);
-    setError('');
-  };
-
-  const calculate = async (event) => {
-    event.preventDefault();
-    setError('');
-    setResults(null);
-    if (!pricingConfigured) return;
-    const values = {
-      underlyingPrice: Number(inputs.underlyingPrice),
-      strikePrice: Number(inputs.strikePrice),
-      volatility: Number(inputs.volatilityPercent) / 100,
-      riskFreeRate: Number(inputs.ratePercent) / 100,
-      timeToExpiryYears: Number(inputs.timeToExpiryYears),
-    };
-    if (Object.values(values).some((value) => !Number.isFinite(value))
-      || values.underlyingPrice <= 0 || values.strikePrice <= 0
-      || values.volatility < 0 || values.timeToExpiryYears < 0) {
-      setError('Enter finite values. Prices must be positive; volatility and expiry cannot be negative.');
-      return;
-    }
-    setLoading(true);
-    try {
-      const requestUrl = new URL(pricingEndpoint, pricingApiUrl).toString();
-      const optionTypes = option === 'BOTH' ? ['CALL', 'PUT'] : [option];
-      const responses = await Promise.all(optionTypes.map((optionType) =>
-        axios.post(requestUrl, { ...values, optionType })));
-      const mapped = responses.map(({ data }, index) => {
-        if (!data || !Number.isFinite(Number(data.price))) {
-          throw new Error('The pricing API response must include a numeric "price".');
-        }
-        return {
-          optionType: optionTypes[index],
-          price: Number(data.price),
-          modelName: typeof data.modelName === 'string' ? data.modelName : 'Pricing model',
-        };
-      });
-      setResults(mapped);
-    } catch (requestError) {
-      const serverMessage = requestError.response?.data?.message;
-      setError(serverMessage || requestError.message || 'Pricing request failed.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
   return (
     <div className="page-content">
-      <SectionTitle title="Option pricing"
-        description="Calculate a Black–Scholes call or put price." />
-      <div className="pricing-layout">
-        <form className="panel pricing-form" onSubmit={calculate}>
-          <div className="panel-heading">
-            <h3>Inputs</h3>
-          </div>
-          <label className="field-label">Option type</label>
-          <div className="option-toggle" role="group" aria-label="Option type">
-            {[['CALL', 'Call'], ['PUT', 'Put'], ['BOTH', 'Call + Put']].map(([value, label]) => (
-              <button className={option === value ? 'active' : ''} key={value} type="button"
-                onClick={() => { setOption(value); setResults(null); setError(''); }}>
-                {label}
-              </button>
-            ))}
-          </div>
-          <div className="form-grid">
-            <label className="form-field">
-              <span>Underlying price</span>
-              <div className="input-wrap"><span>$</span><input name="underlyingPrice" type="number" min="0.0001" step="any" value={inputs.underlyingPrice} onChange={updateInput} required /></div>
-            </label>
-            <label className="form-field">
-              <span>Strike price</span>
-              <div className="input-wrap"><span>$</span><input name="strikePrice" type="number" min="0.0001" step="any" value={inputs.strikePrice} onChange={updateInput} required /></div>
-            </label>
-            <label className="form-field">
-              <span>Volatility</span>
-              <div className="input-wrap"><input name="volatilityPercent" type="number" min="0" step="any" value={inputs.volatilityPercent} onChange={updateInput} required /><span>%</span></div>
-            </label>
-            <label className="form-field">
-              <span>Risk-free rate</span>
-              <div className="input-wrap"><input name="ratePercent" type="number" step="any" value={inputs.ratePercent} onChange={updateInput} required /><span>%</span></div>
-            </label>
-            <label className="form-field full-width">
-              <span>Time to expiry</span>
-              <div className="input-wrap"><input name="timeToExpiryYears" type="number" min="0" step="any" value={inputs.timeToExpiryYears} onChange={updateInput} required /><span>years</span></div>
-            </label>
-          </div>
-          <button className="primary-button calculate-button" type="submit" disabled={!pricingConfigured || loading}>
-            {loading ? <><span className="spinner" />Calculating…</> : 'Calculate price'}
-          </button>
-          {!pricingConfigured && (
-            <div className="notice notice-warning" role="status">
-              <strong>Pricing API not configured</strong>
-              <span>Set VITE_PRICING_API_URL and VITE_PRICING_ENDPOINT to connect the calculator to the Java pricing service.</span>
-            </div>
-          )}
-          {error && <div className="notice notice-error" role="alert">{error}</div>}
-        </form>
-
-        <div className="panel result-panel">
-          <div className="panel-heading">
-            <h3>Result</h3>
-            {loading && <span className="result-status" role="status" aria-live="polite">Calculating…</span>}
-          </div>
-          {results ? (
-            <div className="result-cards">
-              {results.map((result) => (
-                <div className="result-card" key={result.optionType}>
-                  <div className="result-card-top">{result.optionType === 'CALL' ? 'Call' : 'Put'}</div>
-                  <strong>${result.price.toFixed(4)}</strong>
-                  <span className="result-model">{result.modelName}</span>
-                </div>
-              ))}
-            </div>
-          ) : loading ? (
-            <div className="result-empty" role="status" aria-live="polite">
-              <span className="spinner" />
-              <span>Calculating price…</span>
-            </div>
-          ) : (
-            <div className="result-empty">Enter values and calculate a price.</div>
-          )}
+      <SectionTitle eyebrow="MODULE 4 · PRICING" title="Option pricing"
+        description="Black-Scholes pricing is implemented in the Java project. No frontend pricing connection is configured." />
+      <section className="panel unavailable-panel">
+        <div className="unavailable-icon"><Icon name="sliders" size={22} /></div>
+        <div>
+          <span className="panel-kicker">BACKEND INTEGRATION NOT INCLUDED</span>
+          <h3>Pricing results are not available in this dashboard yet</h3>
+          <p>This frontend does not send pricing requests or display sample prices. The Java pricing modules remain available independently; connecting them to a UI requires a separately defined backend contract.</p>
         </div>
-      </div>
+      </section>
     </div>
   );
 }
 
 function OverviewPage({ rows, loading, error, refresh, setPage }) {
-  const maxSizeRows = rows.filter((row) => row.elements === 1000000
-    && implementationOrder.includes(row.implementation));
-  const bestThroughput = maxSizeRows.reduce((best, row) => row.throughput > (best?.throughput ?? 0) ? row : best, null);
   const memoryRows = rows.filter((row) => row.elements === 1000000
     && row.implementation.includes('memory copy'));
-  const gcPeak = maxSizeRows.reduce((best, row) => row.gcCount > (best?.gcCount ?? -1) ? row : best, null);
-  const native = maxSizeRows.find((row) => row.implementation === 'Native C');
-  const heapScalar = maxSizeRows.find((row) => row.implementation === 'Heap + Scalar');
-  const nativeSpeed = native && heapScalar ? heapScalar.averageNs / native.averageNs : null;
   const selectedRows = rows.filter((row) => row.elements === 1000000 && implementationOrder.includes(row.implementation));
 
   return (
     <div className="page-content">
-      <SectionTitle eyebrow="ENGINE OVERVIEW" title="Quant engine overview"
-        description="A live view of your quantitative engine and its latest recorded performance."
+      <SectionTitle eyebrow="ENGINE OVERVIEW" title="PanamaMatrix dashboard"
+        description="Explore the architecture and locally recorded measurements of the off-heap quantitative pricing engine."
         action={<button className="secondary-button" onClick={refresh} disabled={loading}><Icon name="refresh" size={16} />{loading ? 'Refreshing…' : 'Refresh snapshot'}</button>} />
       {error && <div className="notice notice-error" role="alert">{error}</div>}
+      <section className="welcome-panel panel">
+        <div className="welcome-copy">
+          <span className="panel-kicker">WELCOME TO PANAMAMATRIX</span>
+          <h3>Quantitative pricing, close to the metal.</h3>
+          <p>PanamaMatrix explores Java's Foreign Function &amp; Memory API, SIMD vectorization, and native C integration for quantitative option pricing. This dashboard presents project capabilities and recorded benchmark data without generating financial or performance values.</p>
+        </div>
+        <div className="welcome-mark" aria-hidden="true"><Icon name="bolt" size={30} /></div>
+      </section>
       <div className="metric-grid">
-        <MetricCard label="Peak throughput" value={bestThroughput ? `${formatNumber(bestThroughput.throughput / 1000000, 1)}M` : '—'} detail="operations / second · 1M elements" icon="bolt" tone="green" />
-        <MetricCard label="Best implementation" value={bestThroughput?.implementation ?? '—'} detail="highest throughput in recorded run" icon="chart" tone="blue" />
-        <MetricCard label="Native C vs heap scalar" value={nativeSpeed ? `${formatNumber(nativeSpeed, 2)}×` : '—'} detail="relative speed · 1M elements" icon="arrow" tone="amber" />
-        <MetricCard label="Peak GC activity" value={gcPeak ? `${gcPeak.gcCount} events` : '—'} detail={gcPeak ? `${gcPeak.gcTimeMs} ms · ${gcPeak.implementation}` : 'not recorded'} icon="refresh" tone="purple" />
+        <MetricCard label="Pricing Engine" value="Java module" detail="Black-Scholes model in project" icon="sliders" tone="green" />
+        <MetricCard label="SIMD Engine" value="Vector API" detail="Java incubator vector module" icon="chart" tone="blue" />
+        <MetricCard label="Off-Heap Memory" value="Foreign Memory API" detail="Scoped native memory management" icon="memory" tone="amber" />
+        <MetricCard label="Native C Integration" value="Panama FFM" detail="Native pricing and math bindings" icon="bolt" tone="purple" />
       </div>
 
       <div className="overview-grid">
@@ -554,7 +432,7 @@ function BenchmarksPage({ rows, loading, error, refresh }) {
         <MetricCard label="Heap + Scalar" value={computationRows.find((row) => row.implementation === 'Heap + Scalar') ? formatDuration(computationRows.find((row) => row.implementation === 'Heap + Scalar').averageNs) : '—'} detail="average execution time" icon="clock" tone="blue" />
         <MetricCard label="Off-Heap + Scalar" value={computationRows.find((row) => row.implementation === 'Off-Heap + Scalar') ? formatDuration(computationRows.find((row) => row.implementation === 'Off-Heap + Scalar').averageNs) : '—'} detail="average execution time" icon="bolt" tone="green" />
         <MetricCard label="Native C" value={computationRows.find((row) => row.implementation === 'Native C') ? formatDuration(computationRows.find((row) => row.implementation === 'Native C').averageNs) : '—'} detail="batched native calculation" icon="chart" tone="amber" />
-        <MetricCard label="Observed GC" value={`${heapGc} events`} detail={`${gcTime} ms summed across computation rows`} icon="refresh" tone="purple" />
+        <MetricCard label="Observed GC" value={computationRows.length ? `${heapGc} events` : '—'} detail={computationRows.length ? `${gcTime} ms summed across computation rows` : 'No recorded computation data'} icon="refresh" tone="purple" />
       </div>
 
       <div className="benchmark-grid">
@@ -609,6 +487,80 @@ function BenchmarksPage({ rows, loading, error, refresh }) {
   );
 }
 
+function MemoryPage({ rows, loading, error, refresh }) {
+  const [selectedSize, setSelectedSize] = useState(sizeOptions[sizeOptions.length - 1]);
+  const memoryRows = rows.filter((row) => row.elements === selectedSize
+    && row.implementation.toLowerCase().includes('memory copy'));
+
+  return (
+    <div className="page-content">
+      <SectionTitle eyebrow="MODULE 1 · MEMORY" title="Memory analysis"
+        description="Inspect recorded heap observations from the Module 4 memory-copy benchmark."
+        action={<button className="secondary-button" onClick={refresh} disabled={loading}><Icon name="refresh" size={16} />{loading ? 'Refreshing…' : 'Refresh snapshot'}</button>} />
+      {error && <div className="notice notice-error" role="alert">{error}</div>}
+      <div className="benchmark-controls panel">
+        <div><span className="panel-kicker">DATASET SIZE</span><div className="size-selector" role="group" aria-label="Memory dataset size">
+          {sizeOptions.map((size) => <button key={size} className={selectedSize === size ? 'active' : ''}
+            onClick={() => setSelectedSize(size)}>{formatSize(size)}</button>)}
+        </div></div>
+        <span className="snapshot-status">Values are read from the checked-in Module 4 CSV snapshot.</span>
+      </div>
+      {loading ? <div className="panel chart-placeholder"><span className="spinner" />Loading recorded memory observations…</div>
+        : memoryRows.length ? (
+          <section className="panel memory-analysis-panel">
+            <div className="panel-heading">
+              <div><span className="panel-kicker">RECORDED MEMORY-COPY ROWS</span><h3>{formatNumber(selectedSize, 0)} elements</h3></div>
+              <span className="subtle-tag">{memoryRows.length} observations</span>
+            </div>
+            <MiniBars rows={rows} size={selectedSize} />
+            <div className="table-scroll"><table>
+              <thead><tr><th>Implementation</th><th>Heap delta</th><th>Average copy time</th><th>Throughput</th><th>GC count / ms</th></tr></thead>
+              <tbody>{memoryRows.map((row) => (
+                <tr key={row.implementation}>
+                  <td>{row.implementation}</td>
+                  <td className="numeric-cell">{formatNumber(row.heapBytes, 0)} bytes</td>
+                  <td className="numeric-cell">{formatDuration(row.averageNs)}</td>
+                  <td className="numeric-cell">{formatNumber(row.throughput / 1000000, 2)}M/s</td>
+                  <td className="numeric-cell">{row.gcCount} / {row.gcTimeMs}</td>
+                </tr>
+              ))}</tbody>
+            </table></div>
+            <p className="table-footnote">The CSV reports observed JVM heap deltas. Native/off-heap allocations are not represented by this heap measurement.</p>
+          </section>
+        ) : <section className="panel empty-state">No memory benchmark rows are recorded for this dataset size.</section>}
+    </div>
+  );
+}
+
+function AboutPage() {
+  const modules = [
+    { number: '01', title: 'Foreign Memory Manager', description: 'Confined Arena-backed float storage with checked access and deterministic native-memory cleanup.' },
+    { number: '02', title: 'SIMD Math Engine', description: 'Java Vector API arithmetic and reductions, including scalar tails and off-heap processing.' },
+    { number: '03', title: 'Native C Arithmetic', description: 'Calls native C math functions through the Java Foreign Function & Memory API.' },
+    { number: '04', title: 'Native Pricing & Benchmarks', description: 'Black-Scholes and Monte Carlo pricing integrations, plus a repeatable performance benchmark harness.' },
+  ];
+
+  return (
+    <div className="page-content">
+      <SectionTitle eyebrow="PROJECT NOTES" title="About PanamaMatrix"
+        description="A Java 25 exploration of quantitative pricing, modern memory access, and native interoperability." />
+      <section className="panel about-intro">
+        <span className="panel-kicker">OFF-HEAP QUANTITATIVE PRICING ENGINE</span>
+        <p>PanamaMatrix combines the Java Foreign Function &amp; Memory API and Vector API with native C routines. This dashboard is a separate React/Vite application for project information and recorded benchmark snapshots. It does not provide a backend connection.</p>
+      </section>
+      <div className="module-grid">
+        {modules.map((module) => (
+          <article className="panel module-card" key={module.number}>
+            <span className="module-number">{module.number}</span>
+            <h3>{module.title}</h3>
+            <p>{module.description}</p>
+          </article>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export default function App() {
   const [page, setPage] = useState('overview');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -641,7 +593,7 @@ export default function App() {
           <div className="sidebar-card-icon"><Icon name="bolt" size={17} /></div>
           <strong>Engine status</strong>
           <span><i className="status-dot" />Java modules available</span>
-          <small>HTTP service not configured</small>
+          <small>UI integration not configured</small>
         </div>
         <div className="sidebar-user">
           <div className="avatar">PM</div><div><strong>PanamaMatrix</strong><span>Quant workspace</span></div><span className="user-menu">···</span>
@@ -658,7 +610,11 @@ export default function App() {
           ? <PricingPage />
           : page === 'benchmarks'
             ? <BenchmarksPage rows={rows} loading={loading} error={error} refresh={refresh} />
-            : <OverviewPage rows={rows} loading={loading} error={error} refresh={refresh} setPage={navigate} />}
+            : page === 'memory'
+              ? <MemoryPage rows={rows} loading={loading} error={error} refresh={refresh} />
+              : page === 'about'
+                ? <AboutPage />
+                : <OverviewPage rows={rows} loading={loading} error={error} refresh={refresh} setPage={navigate} />}
         <footer className="app-footer"><span>PanamaMatrix <span className="footer-dot">·</span> Off-Heap Quantitative Pricing Engine</span><span>Java 25 <span className="footer-dot">·</span> Foreign Memory API <span className="footer-dot">·</span> Vector API</span></footer>
       </main>
     </div>
