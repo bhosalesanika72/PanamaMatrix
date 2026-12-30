@@ -36,8 +36,10 @@ mvn clean test
 The React/Vite frontend is a separate application in `frontend`. Its dashboard
 summarizes the Java pricing, SIMD, off-heap memory, and native C modules; the
 benchmark and memory pages display only values from the recorded Module 4 CSV
-snapshot. The option-pricing page is informational: this frontend does not call
-a backend or display sample financial results.
+snapshot (including timing distributions, throughput, and bandwidth). The
+Spring Boot backend exposes `POST /api/pricing/black-scholes` via
+`PricingController`, while this static dashboard remains read-only and does not
+invoke the live API or display sample financial prices.
 
 Requirements: Node.js 20.19+ (or 22.12+) and npm.
 
@@ -117,15 +119,23 @@ Module 4 provides a repeatable benchmark harness for comparable heap, off-heap,
 scalar, SIMD, and native-C calculations. It uses the implementation classes from
 Modules 1–3 rather than replacing them:
 
-- `BenchmarkConfiguration` configures input sizes and benchmark iterations.
+- `BenchmarkConfiguration` configures input sizes, warm-up runs, and measurement iterations (with defensive copying and validation).
+- `BenchmarkSupport` centralizes warm-up, nanosecond sampling, percentile (`Median`, `P95`), standard deviation, throughput, bandwidth, and coarse GC/heap observations.
 - `ComputationBenchmark` compares Heap + Scalar, Heap + SIMD,
-  Off-Heap + Scalar, Off-Heap + SIMD, and batched Native C.
-- `MemoryBenchmark` compares heap copying with arena-owned off-heap copy/write
-  operations and reports GC/heap snapshots.
-- `BenchmarkResult` records average, minimum, maximum, throughput, heap usage,
-  GC count/time, and numerical agreement.
-- `BenchmarkReportGenerator` produces a text report and CSV.
-- `PerformanceBenchmark` coordinates all benchmark runs.
+  Off-Heap + Scalar, Off-Heap + SIMD, and batched Native C using a single fused
+  multiply-add-reduce pass with pre-allocated buffers (verifying sum and element
+  spot-checks against the scalar reference).
+- `MemoryBenchmark` compares Heap allocation+clone, Heap reuse (`System.arraycopy`),
+  Off-heap checked copy (`writeFloats`), and Off-heap bulk copy (`MemorySegment.copy`),
+  handling empty sizes safely and verifying copied data.
+- `BenchmarkResult` records average, minimum, maximum, median, P95, standard deviation,
+  throughput (ops/s), effective bandwidth (MB/s), heap delta, GC count/time, and
+  numerical agreement (preserving the backwards-compatible 10-arg constructor).
+- `BenchmarkReportGenerator` prints separated Computation, Memory Copy, and
+  Scalar-vs-SIMD / Java-vs-Native summary tables, plus backwards-compatible CSV export
+  with appended statistical columns (`Median_ns,P95_ns,StdDev_ns,Bandwidth_MB_s`).
+- `PerformanceBenchmark` coordinates all benchmark runs and defaults CSV output to
+  `target/module4-results.csv`.
 
 The benchmark calculation is `result[i] = left[i] * right[i] + third[i]`, followed
 by a sum of the result values. All implementations receive identical deterministic
@@ -175,43 +185,45 @@ execution time. A value above `1.0x` is faster than the baseline; below `1.0x`
 is slower. Different machines, JVM configurations, JIT warmup, and native compiler
 flags can change results. This harness does not guarantee a particular speedup.
 
-### Actual local benchmark
+### Actual local benchmark (2026-12-30)
 
-Run on Windows 11 x64, JDK 25.0.5.1, Java HotSpot(TM) 64-Bit Server VM,
-with 3 warm-up and 5 measured iterations. The following values are actual
-measurements from this project:
+Run on Windows 11 x64, JDK 25.0.5.1, Java HotSpot(TM) 64-Bit Server VM (12 cores, 256-bit vector species),
+with **5 warm-up** and **10 measured** iterations. All implementations matched the scalar reference (`Match = YES`).
 
-| Size | Implementation | Avg time | Throughput | Speedup vs Heap + Scalar |
-| ---: | --- | ---: | ---: | ---: |
-| 1,000 | Heap + Scalar | 0.057 ms | 17.66 million/s | 1.00x |
-| 1,000 | Heap + SIMD | 0.671 ms | 1.49 million/s | 0.08x |
-| 1,000 | Off-Heap + Scalar | 0.610 ms | 1.64 million/s | 0.09x |
-| 1,000 | Off-Heap + SIMD | 0.744 ms | 1.34 million/s | 0.08x |
-| 1,000 | Native C | 0.010 ms | 100.40 million/s | 5.69x |
-| 10,000 | Heap + Scalar | 0.347 ms | 28.84 million/s | 1.00x |
-| 10,000 | Heap + SIMD | 2.975 ms | 3.36 million/s | 0.12x |
-| 10,000 | Off-Heap + Scalar | 3.896 ms | 2.57 million/s | 0.09x |
-| 10,000 | Off-Heap + SIMD | 1.944 ms | 5.14 million/s | 0.18x |
-| 10,000 | Native C | 0.025 ms | 397.77 million/s | 13.79x |
-| 100,000 | Heap + Scalar | 1.064 ms | 93.98 million/s | 1.00x |
-| 100,000 | Heap + SIMD | 4.409 ms | 22.68 million/s | 0.24x |
-| 100,000 | Off-Heap + Scalar | 2.477 ms | 40.37 million/s | 0.43x |
-| 100,000 | Off-Heap + SIMD | 5.918 ms | 16.90 million/s | 0.18x |
-| 100,000 | Native C | 0.113 ms | 883.39 million/s | 9.40x |
-| 1,000,000 | Heap + Scalar | 6.106 ms | 163.77 million/s | 1.00x |
-| 1,000,000 | Heap + SIMD | 3.977 ms | 251.46 million/s | 1.54x |
-| 1,000,000 | Off-Heap + Scalar | 1.372 ms | 728.88 million/s | 4.45x |
-| 1,000,000 | Off-Heap + SIMD | 14.548 ms | 68.74 million/s | 0.42x |
-| 1,000,000 | Native C | 1.447 ms | 691.22 million/s | 4.22x |
+#### Computation (`result[i] = left[i] * right[i] + third[i] + sum`, baseline: `Heap + Scalar`)
 
-The generated CSV is `target/module4-results.csv`. Local GC observations in this
-run included no measured collections for most sizes and 1–2 collections at
-1,000,000 elements for heap workloads. These measurements depend on JIT state,
-CPU, memory, and the benchmark runner and are not guarantees.
+| Size | Implementation | Avg ms | Med ms | P95 ms | M ops/s | BW GB/s | Speedup | GC #/ms |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1,000 | Heap + Scalar | 0.080 | 0.073 | 0.123 | 12.53 | 0.19 | 1.00x | 0/0 |
+| 1,000 | Heap + SIMD | 0.612 | 0.535 | 1.168 | 1.63 | 0.02 | 0.13x | 0/0 |
+| 1,000 | Off-Heap + Scalar | 0.857 | 0.704 | 1.814 | 1.17 | 0.02 | 0.09x | 0/0 |
+| 1,000 | Off-Heap + SIMD | 1.229 | 0.578 | 4.441 | 0.81 | 0.01 | 0.06x | 0/0 |
+| 1,000 | Native C | 0.020 | 0.015 | 0.051 | 50.74 | 0.76 | 4.05x | 0/0 |
+| 10,000 | Heap + Scalar | 0.110 | 0.091 | 0.251 | 91.08 | 1.36 | 1.00x | 0/0 |
+| 10,000 | Heap + SIMD | 1.891 | 0.805 | 10.773 | 5.29 | 0.08 | 0.06x | 0/0 |
+| 10,000 | Off-Heap + Scalar | 4.894 | 4.781 | 6.216 | 2.04 | 0.03 | 0.02x | 0/0 |
+| 10,000 | Off-Heap + SIMD | 1.155 | 0.995 | 1.938 | 8.66 | 0.13 | 0.10x | 0/0 |
+| 10,000 | Native C | 0.054 | 0.037 | 0.159 | 185.43 | 2.76 | 2.04x | 0/0 |
+| 100,000 | Heap + Scalar | 0.365 | 0.352 | 0.413 | 273.91 | 4.08 | 1.00x | 0/0 |
+| 100,000 | Heap + SIMD | 6.676 | 5.095 | 22.738 | 14.98 | 0.22 | 0.05x | 0/0 |
+| 100,000 | Off-Heap + Scalar | 1.549 | 0.213 | 5.005 | 64.55 | 0.96 | 0.24x | 0/0 |
+| 100,000 | Off-Heap + SIMD | 8.814 | 7.748 | 13.401 | 11.35 | 0.17 | 0.04x | 1/4 |
+| 100,000 | Native C | 0.293 | 0.274 | 0.423 | 340.77 | 5.08 | 1.24x | 0/0 |
+| 1,000,000 | Heap + Scalar | 2.450 | 2.424 | 2.715 | 408.10 | 6.08 | 1.00x | 0/0 |
+| 1,000,000 | Heap + SIMD | 4.952 | 4.621 | 8.250 | 201.92 | 3.01 | 0.49x | 1/4 |
+| 1,000,000 | Off-Heap + Scalar | 2.535 | 2.470 | 2.788 | 394.46 | 5.88 | 0.97x | 0/0 |
+| 1,000,000 | Off-Heap + SIMD | 12.752 | 9.938 | 42.586 | 78.42 | 1.17 | 0.19x | 1/4 |
+| 1,000,000 | Native C | 2.727 | 2.703 | 2.978 | 366.76 | 5.47 | 0.90x | 0/0 |
 
-Known limitations: the harness is not JMH and may be affected by microbenchmark
-effects, JVM warm-up, and coarse GC sampling. Native availability is required
-for native C cases. Allocation and initialization are kept outside measured loops
-where practical, but heap implementations allocate their result arrays inside the
-calculation. The benchmark is a workload-specific comparison, not a complete
-application or pricing performance profile.
+#### Memory Copy at 1,000,000 elements (baseline: `Heap memory copy`)
+
+| Implementation | Avg ms | Med ms | P95 ms | M ops/s | BW GB/s | Speedup | GC #/ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Heap memory copy (alloc + clone) | 2.606 | 2.139 | 7.123 | 383.66 | 2.86 | 1.00x | 1/5 |
+| Heap array copy (reuse) | 1.177 | 1.165 | 1.425 | 849.53 | 6.33 | 2.21x | 0/0 |
+| Off-heap memory copy (`writeFloats`) | 1.351 | 1.319 | 1.670 | 740.31 | 5.52 | 1.93x | 0/0 |
+| Off-heap bulk copy (`MemorySegment.copy`) | 1.301 | 1.317 | 1.612 | 768.89 | 5.73 | 2.00x | 0/0 |
+
+The generated CSV is `target/module4-results.csv` (copied to `frontend/public/data/module4-results.csv`).
+
+Known limitations: the harness uses in-process `System.nanoTime()` loops rather than JMH, so Vector API box-elimination/JIT warm-up variance is visible in the SIMD rows (high P95/StdDev and occasional GC events), and GC/heap deltas are coarse JVM snapshots rather than full allocation profiling. At 1,000,000 elements (16 MB touched per iteration), `Heap + Scalar`, `Off-Heap + Scalar`, and `Native C` converge around ~5.5–6.1 GB/s because the workload is memory-bandwidth bound. Native availability is required for native C cases.

@@ -16,6 +16,12 @@ const implementationOrder = [
   'Off-Heap + SIMD',
   'Native C',
 ];
+const memoryOrder = [
+  'Heap memory copy',
+  'Heap array copy (reuse)',
+  'Off-heap memory copy',
+  'Off-heap bulk copy (reuse)',
+];
 const colors = {
   'Heap + Scalar': '#91a3b8',
   'Heap + SIMD': '#b3a1ff',
@@ -23,7 +29,9 @@ const colors = {
   'Off-Heap + SIMD': '#59a8ff',
   'Native C': '#f4b860',
   'Heap memory copy': '#91a3b8',
+  'Heap array copy (reuse)': '#b3a1ff',
   'Off-heap memory copy': '#49d6b2',
+  'Off-heap bulk copy (reuse)': '#59a8ff',
 };
 
 function Icon({ name, size = 18 }) {
@@ -59,19 +67,27 @@ function parseCsv(text) {
   return lines.filter(Boolean).map((line) => {
     const values = parseCsvLine(line);
     return Object.fromEntries(headers.map((key, index) => [key, values[index]]));
-  }).map((row) => ({
-    implementation: row.Implementation,
-    elements: Number(row.Elements),
-    averageNs: Number(row.Average_ns),
-    minimumNs: Number(row.Minimum_ns),
-    maximumNs: Number(row.Maximum_ns),
-    throughput: Number(row.Throughput_ops_s),
-    speedup: Number(row.Speedup),
-    heapBytes: Number(row.Heap_used_bytes),
-    gcCount: Number(row.GC_count_delta),
-    gcTimeMs: Number(row.GC_time_ms_delta),
-    resultsMatch: row.Results_match === 'true',
-  }));
+  }).map((row) => {
+    const averageNs = Number(row.Average_ns);
+    const maximumNs = Number(row.Maximum_ns);
+    return {
+      implementation: row.Implementation,
+      elements: Number(row.Elements),
+      averageNs,
+      minimumNs: Number(row.Minimum_ns),
+      maximumNs,
+      medianNs: row.Median_ns ? Number(row.Median_ns) : averageNs,
+      p95Ns: row.P95_ns ? Number(row.P95_ns) : maximumNs,
+      stdDevNs: row.StdDev_ns ? Number(row.StdDev_ns) : 0,
+      throughput: Number(row.Throughput_ops_s),
+      bandwidthMBps: row.Bandwidth_MB_s ? Number(row.Bandwidth_MB_s) : 0,
+      speedup: Number(row.Speedup),
+      heapBytes: Number(row.Heap_used_bytes),
+      gcCount: Number(row.GC_count_delta),
+      gcTimeMs: Number(row.GC_time_ms_delta),
+      resultsMatch: row.Results_match === 'true',
+    };
+  });
 }
 
 function parseCsvLine(line) {
@@ -108,6 +124,24 @@ function formatDuration(ns) {
   return ns / 1000000 < 1
     ? `${formatNumber(ns / 1000, 1)} μs`
     : `${formatNumber(ns / 1000000, 2)} ms`;
+}
+
+function formatBandwidth(mbps) {
+  if (!mbps || Number.isNaN(mbps)) return '—';
+  return `${formatNumber(mbps / 1024, 2)} GB/s`;
+}
+
+function isMemoryRow(row) {
+  const name = row.implementation.toLowerCase();
+  return name.includes('memory copy') || name.includes('array copy') || name.includes('bulk copy');
+}
+
+function sortByOrder(rows, order) {
+  return [...rows].sort((a, b) => {
+    const indexA = order.indexOf(a.implementation);
+    const indexB = order.indexOf(b.implementation);
+    return (indexA === -1 ? 999 : indexA) - (indexB === -1 ? 999 : indexB);
+  });
 }
 
 function useBenchmarkData() {
@@ -171,16 +205,17 @@ function SectionTitle({ eyebrow, title, description, action }) {
 }
 
 function BenchmarkChart({ rows, metric, selectedSize }) {
-  const results = rows
-    .filter((row) => row.elements === selectedSize && implementationOrder.includes(row.implementation))
-    .sort((a, b) => implementationOrder.indexOf(a.implementation) - implementationOrder.indexOf(b.implementation));
+  const results = sortByOrder(
+    rows.filter((row) => row.elements === selectedSize && implementationOrder.includes(row.implementation)),
+    implementationOrder
+  );
   const valueFor = (row) => metric === 'throughput' ? row.throughput / 1000000 : row.averageNs / 1000000;
   const maximum = Math.max(...results.map(valueFor), 1);
   const labels = results.map((row) => row.implementation);
   const chartWidth = 600;
   const chartHeight = 250;
   const left = 190;
-  const right = 52;
+  const right = 58;
   const rowHeight = chartHeight / Math.max(results.length, 1);
   const barWidth = chartWidth - left - right;
 
@@ -213,8 +248,8 @@ function BenchmarkChart({ rows, metric, selectedSize }) {
                 {row.implementation}
               </text>
               <rect x={left} y={y} width={width} height="18" rx="5"
-                fill={colors[row.implementation]} opacity=".9" />
-              <text x={Math.min(left + width + 8, chartWidth - 47)} y={y + 13} className="bar-value">
+                fill={colors[row.implementation]} opacity=".92" />
+              <text x={Math.min(left + width + 8, chartWidth - 52)} y={y + 13} className="bar-value">
                 {formatNumber(value, 2)}{metric === 'throughput' ? 'M' : ''}
               </text>
             </g>
@@ -242,7 +277,7 @@ function TrendChart({ rows, metric }) {
   })).filter((item) => item.values.some((value) => value !== null));
   const values = series.flatMap((item) => item.values.filter((value) => value !== null));
   const maximum = Math.max(...values, 1);
-  const minY = metric === 'throughput' ? 0 : 0;
+  const minY = 0;
   const width = 720;
   const height = 235;
   const inset = { top: 16, right: 18, bottom: 35, left: 48 };
@@ -288,34 +323,41 @@ function TrendChart({ rows, metric }) {
         })}
       </svg>
       <div className="chart-unit">{metric === 'throughput' ? 'Million operations / second' : 'Average execution time · ms'}</div>
+      <div className="chart-legend">
+        {series.map((item) => (
+          <span key={item.name}><i style={{ backgroundColor: item.color }} />{item.name}</span>
+        ))}
+      </div>
     </div>
   );
 }
 
 function MiniBars({ rows, size }) {
-  const memoryRows = rows.filter((row) => row.elements === size
-    && ['Heap memory copy', 'Off-heap memory copy'].includes(row.implementation));
-  const max = Math.max(...memoryRows.map((row) => row.heapBytes), 1);
+  const memoryRows = sortByOrder(
+    rows.filter((row) => row.elements === size && isMemoryRow(row)),
+    memoryOrder
+  );
+  const maxHeap = Math.max(...memoryRows.map((row) => row.heapBytes), 1);
+  const maxThroughput = Math.max(...memoryRows.map((row) => row.throughput), 1);
   return (
     <div className="memory-comparison">
       {memoryRows.map((row) => (
         <div className="memory-row" key={row.implementation}>
           <div className="memory-row-heading">
-            <span><i style={{ backgroundColor: colors[row.implementation] }} />{row.implementation}</span>
-            <strong>{formatNumber(row.heapBytes / 1048576, 2)} MB</strong>
+            <span><i style={{ backgroundColor: colors[row.implementation] ?? '#91a3b8' }} />{row.implementation}</span>
+            <strong>{formatNumber(row.throughput / 1000000, 1)}M/s</strong>
           </div>
           <div className="memory-track"><span style={{
-            width: `${row.heapBytes === 0 ? 1.5 : (row.heapBytes / max) * 100}%`,
-            backgroundColor: colors[row.implementation],
+            width: `${Math.max((row.throughput / maxThroughput) * 100, 2)}%`,
+            backgroundColor: colors[row.implementation] ?? '#91a3b8',
           }} /></div>
-          <small>Observed JVM heap snapshot: {formatNumber(row.heapBytes, 0)} bytes</small>
-          <div className="memory-run-stats">
-            <span>Avg. copy time <strong>{formatDuration(row.averageNs)}</strong></span>
-            <span>Throughput <strong>{formatNumber(row.throughput / 1000000, 2)}M/s</strong></span>
-          </div>
+          <small>
+            Avg {formatDuration(row.averageNs)} · Med {formatDuration(row.medianNs)} ·
+            Heap delta {formatNumber(row.heapBytes / 1048576, 2)} MB ({maxHeap > 1 ? formatNumber((row.heapBytes / maxHeap) * 100, 0) : 0}% of peak)
+          </small>
         </div>
       ))}
-      <p className="muted-note">Off-heap allocation is outside the JVM heap; a zero heap delta does not mean zero native memory use.</p>
+      <p className="muted-note">Off-heap allocation lives outside the JVM heap; a zero heap delta does not mean zero native memory use.</p>
     </div>
   );
 }
@@ -323,14 +365,14 @@ function MiniBars({ rows, size }) {
 function PricingPage() {
   return (
     <div className="page-content">
-      <SectionTitle eyebrow="MODULE 4 · PRICING" title="Option pricing"
-        description="Black-Scholes pricing is implemented in the Java project. No frontend pricing connection is configured." />
+      <SectionTitle eyebrow="PRICING · BACKEND API" title="Option pricing"
+        description="Black-Scholes pricing is exposed by the Spring Boot API (/api/pricing/black-scholes); this static dashboard does not invoke it live." />
       <section className="panel unavailable-panel">
         <div className="unavailable-icon"><Icon name="sliders" size={22} /></div>
         <div>
-          <span className="panel-kicker">BACKEND INTEGRATION NOT INCLUDED</span>
-          <h3>Pricing results are not available in this dashboard yet</h3>
-          <p>This frontend does not send pricing requests or display sample prices. The Java pricing modules remain available independently; connecting them to a UI requires a separately defined backend contract.</p>
+          <span className="panel-kicker">STATIC SNAPSHOT DASHBOARD</span>
+          <h3>Live pricing calls are decoupled from this benchmark view</h3>
+          <p>The Java backend defines <code className="inline-code">PricingController</code> with <code className="inline-code">POST /api/pricing/black-scholes</code> (Java and Panama FFM native C fallback). To avoid mixing live API state with recorded benchmark snapshots, this dashboard remains read-only and displays verified Module 4 CSV output.</p>
         </div>
       </section>
     </div>
@@ -338,8 +380,7 @@ function PricingPage() {
 }
 
 function OverviewPage({ rows, loading, error, refresh, setPage }) {
-  const memoryRows = rows.filter((row) => row.elements === 1000000
-    && row.implementation.includes('memory copy'));
+  const memoryRows = rows.filter((row) => row.elements === 1000000 && isMemoryRow(row));
   const selectedRows = rows.filter((row) => row.elements === 1000000 && implementationOrder.includes(row.implementation));
 
   return (
@@ -374,7 +415,7 @@ function OverviewPage({ rows, loading, error, refresh, setPage }) {
         </section>
         <section className="panel memory-panel">
           <div className="panel-heading">
-            <div><span className="panel-kicker">MEMORY PROFILE</span><h3>Heap observations</h3></div>
+            <div><span className="panel-kicker">MEMORY PROFILE</span><h3>Copy throughput &amp; heap</h3></div>
             <span className="subtle-tag">1M elements</span>
           </div>
           {loading ? <div className="chart-placeholder"><span className="spinner" />Loading…</div>
@@ -397,7 +438,7 @@ function OverviewPage({ rows, loading, error, refresh, setPage }) {
           <h3>What’s online</h3>
           <div className="capability"><span className="capability-indicator ready" /><div><strong>Java pricing model</strong><small>Black–Scholes · Java / native fallback</small></div><span className="capability-tag">In project</span></div>
           <div className="capability"><span className="capability-indicator ready" /><div><strong>Module 4 benchmarks</strong><small>{rows.length ? `${rows.length} recorded measurements` : 'Snapshot unavailable'}</small></div><span className="capability-tag">{rows.length ? 'Snapshot' : 'Offline'}</span></div>
-          <div className="capability"><span className="capability-indicator missing" /><div><strong>HTTP pricing API</strong><small>No web server or REST endpoints</small></div><span className="capability-tag warning-tag">Not exposed</span></div>
+          <div className="capability"><span className="capability-indicator ready" /><div><strong>HTTP pricing API</strong><small>Spring Boot · POST /api/pricing/black-scholes</small></div><span className="capability-tag">In backend</span></div>
           <div className="capability"><span className="capability-indicator missing" /><div><strong>Option Greeks</strong><small>Not returned by PricingResult</small></div><span className="capability-tag warning-tag">Unavailable</span></div>
         </section>
       </div>
@@ -410,15 +451,27 @@ function BenchmarksPage({ rows, loading, error, refresh }) {
   const [selectedSize, setSelectedSize] = useState(1000000);
   const [metric, setMetric] = useState('duration');
   const rowsForSize = useMemo(() => rows.filter((row) => row.elements === selectedSize), [rows, selectedSize]);
-  const computationRows = rowsForSize.filter((row) => implementationOrder.includes(row.implementation));
-  const memoryRows = rowsForSize.filter((row) => row.implementation.includes('memory copy'));
-  const heapGc = computationRows.reduce((sum, row) => sum + row.gcCount, 0);
-  const gcTime = computationRows.reduce((sum, row) => sum + row.gcTimeMs, 0);
+  const computationRows = useMemo(
+    () => sortByOrder(rowsForSize.filter((row) => implementationOrder.includes(row.implementation)), implementationOrder),
+    [rowsForSize]
+  );
+  const memoryRows = useMemo(
+    () => sortByOrder(rowsForSize.filter(isMemoryRow), memoryOrder),
+    [rowsForSize]
+  );
+  const findRow = (name) => computationRows.find((row) => row.implementation === name);
+  const heapScalar = findRow('Heap + Scalar');
+  const heapSimd = findRow('Heap + SIMD');
+  const offHeapSimd = findRow('Off-Heap + SIMD');
+  const nativeC = findRow('Native C');
+  const fastest = computationRows.length
+    ? computationRows.reduce((best, row) => (row.averageNs < best.averageNs ? row : best))
+    : null;
 
   return (
     <div className="page-content">
       <SectionTitle eyebrow="MODULE 4 · PERFORMANCE" title="Benchmark laboratory"
-        description="Measured execution time, throughput, memory, and GC across the engine’s existing implementations."
+        description="Fused multiply-add-reduce computation and memory-copy benchmarks with timing distributions, throughput, and bandwidth."
         action={<button className="secondary-button" onClick={refresh} disabled={loading}><Icon name="refresh" size={16} />Refresh data</button>} />
       {error && <div className="notice notice-error" role="alert">{error}</div>}
       <div className="benchmark-controls panel">
@@ -426,19 +479,19 @@ function BenchmarksPage({ rows, loading, error, refresh }) {
           {sizeOptions.map((size) => <button key={size} className={selectedSize === size ? 'active' : ''}
             onClick={() => setSelectedSize(size)}>{formatSize(size)}</button>)}
         </div></div>
-        <div className="snapshot-status"><span className="status-pill status-live"><i />Recorded output</span><span>Actual CSV · {rows.length} measurements</span></div>
+        <div className="snapshot-status"><span className="status-pill status-live"><i />Recorded output</span><span>Actual CSV · {rows.length} measurements{fastest ? ` · Fastest: ${fastest.implementation}` : ''}</span></div>
       </div>
       <div className="metric-grid benchmark-metrics">
-        <MetricCard label="Heap + Scalar" value={computationRows.find((row) => row.implementation === 'Heap + Scalar') ? formatDuration(computationRows.find((row) => row.implementation === 'Heap + Scalar').averageNs) : '—'} detail="average execution time" icon="clock" tone="blue" />
-        <MetricCard label="Off-Heap + Scalar" value={computationRows.find((row) => row.implementation === 'Off-Heap + Scalar') ? formatDuration(computationRows.find((row) => row.implementation === 'Off-Heap + Scalar').averageNs) : '—'} detail="average execution time" icon="bolt" tone="green" />
-        <MetricCard label="Native C" value={computationRows.find((row) => row.implementation === 'Native C') ? formatDuration(computationRows.find((row) => row.implementation === 'Native C').averageNs) : '—'} detail="batched native calculation" icon="chart" tone="amber" />
-        <MetricCard label="Observed GC" value={computationRows.length ? `${heapGc} events` : '—'} detail={computationRows.length ? `${gcTime} ms summed across computation rows` : 'No recorded computation data'} icon="refresh" tone="purple" />
+        <MetricCard label="Heap + Scalar" value={heapScalar ? formatDuration(heapScalar.averageNs) : '—'} detail={heapScalar ? `median ${formatDuration(heapScalar.medianNs)}` : 'baseline'} icon="clock" tone="blue" />
+        <MetricCard label="Heap + SIMD" value={heapSimd ? formatDuration(heapSimd.averageNs) : '—'} detail={heapSimd ? `${formatNumber(heapSimd.speedup, 2)}× vs Heap + Scalar` : '256-bit Vector API'} icon="chart" tone="purple" />
+        <MetricCard label="Off-Heap + SIMD" value={offHeapSimd ? formatDuration(offHeapSimd.averageNs) : '—'} detail={offHeapSimd ? `${formatNumber(offHeapSimd.speedup, 2)}× vs Heap + Scalar` : 'borrowed FFM segments'} icon="bolt" tone="green" />
+        <MetricCard label="Native C" value={nativeC ? formatDuration(nativeC.averageNs) : '—'} detail={nativeC ? `${formatNumber(nativeC.speedup, 2)}× vs Heap + Scalar` : 'batched Panama downcall'} icon="memory" tone="amber" />
       </div>
 
       <div className="benchmark-grid">
         <section className="panel large-chart-panel">
           <div className="panel-heading">
-            <div><span className="panel-kicker">COMPUTATION COMPARISON</span><h3>{metric === 'duration' ? 'Execution time' : 'Throughput'} by implementation</h3></div>
+            <div><span className="panel-kicker">COMPUTATION COMPARISON</span><h3>{metric === 'duration' ? 'Average execution time' : 'Throughput'} by implementation</h3></div>
             <div className="segmented-control">
               <button className={metric === 'duration' ? 'active' : ''} onClick={() => setMetric('duration')}>Time</button>
               <button className={metric === 'throughput' ? 'active' : ''} onClick={() => setMetric('throughput')}>Throughput</button>
@@ -449,7 +502,7 @@ function BenchmarksPage({ rows, loading, error, refresh }) {
         </section>
         <section className="panel memory-panel">
           <div className="panel-heading">
-            <div><span className="panel-kicker">MEMORY BENCHMARK</span><h3>Heap usage snapshot</h3></div>
+            <div><span className="panel-kicker">MEMORY COPY THROUGHPUT</span><h3>Heap vs. Off-Heap</h3></div>
           </div>
           {loading ? <div className="chart-placeholder"><span className="spinner" />Loading…</div>
             : memoryRows.length ? <MiniBars rows={rows} size={selectedSize} />
@@ -459,28 +512,57 @@ function BenchmarksPage({ rows, loading, error, refresh }) {
 
       <section className="panel benchmark-table-panel">
         <div className="panel-heading">
-          <div><span className="panel-kicker">SOURCE MEASUREMENTS</span><h3>Benchmark results</h3></div>
+          <div><span className="panel-kicker">SECTION 1 · COMPUTATION (BASELINE: HEAP + SCALAR)</span><h3>Fused multiply-add-reduce results</h3></div>
           <span className="subtle-tag">{formatNumber(selectedSize, 0)} elements</span>
         </div>
         <div className="table-scroll"><table>
-          <thead><tr><th>Implementation</th><th>Avg time</th><th>Min / max</th><th>Throughput</th><th>Speedup</th><th>Heap delta</th><th>GC count / ms</th><th>Match</th></tr></thead>
+          <thead><tr><th>Implementation</th><th>Avg</th><th>Median</th><th>P95</th><th>StdDev</th><th>Throughput</th><th>Bandwidth</th><th>Speedup</th><th>GC #/ms</th><th>Match</th></tr></thead>
           <tbody>
-            {rowsForSize.map((row) => (
+            {computationRows.map((row) => (
               <tr key={row.implementation}>
                 <td><span className="implementation-name"><i style={{ backgroundColor: colors[row.implementation] ?? '#91a3b8' }} />{row.implementation}</span></td>
                 <td className="numeric-cell">{formatDuration(row.averageNs)}</td>
-                <td className="numeric-cell">{formatDuration(row.minimumNs)} / {formatDuration(row.maximumNs)}</td>
+                <td className="numeric-cell">{formatDuration(row.medianNs)}</td>
+                <td className="numeric-cell">{formatDuration(row.p95Ns)}</td>
+                <td className="numeric-cell">{formatDuration(row.stdDevNs)}</td>
                 <td className="numeric-cell">{formatNumber(row.throughput / 1000000, 2)}M/s</td>
+                <td className="numeric-cell">{formatBandwidth(row.bandwidthMBps)}</td>
+                <td className="numeric-cell">{formatNumber(row.speedup, 2)}×</td>
+                <td className="numeric-cell">{row.gcCount} / {row.gcTimeMs}</td>
+                <td><span className={`match-indicator ${row.resultsMatch ? '' : 'mismatch'}`}><i />{row.resultsMatch ? 'Match' : 'Mismatch'}</span></td>
+              </tr>
+            ))}
+            {!loading && computationRows.length === 0 && <tr><td colSpan="10" className="table-empty">No computation results for this dataset size.</td></tr>}
+          </tbody>
+        </table></div>
+      </section>
+
+      <section className="panel benchmark-table-panel">
+        <div className="panel-heading">
+          <div><span className="panel-kicker">SECTION 2 · MEMORY COPY (BASELINE: HEAP MEMORY COPY)</span><h3>Heap vs. off-heap copy results</h3></div>
+          <span className="subtle-tag">{formatNumber(selectedSize, 0)} elements</span>
+        </div>
+        <div className="table-scroll"><table>
+          <thead><tr><th>Implementation</th><th>Avg</th><th>Median</th><th>P95</th><th>Throughput</th><th>Bandwidth</th><th>Speedup</th><th>Heap delta</th><th>GC #/ms</th><th>Match</th></tr></thead>
+          <tbody>
+            {memoryRows.map((row) => (
+              <tr key={row.implementation}>
+                <td><span className="implementation-name"><i style={{ backgroundColor: colors[row.implementation] ?? '#91a3b8' }} />{row.implementation}</span></td>
+                <td className="numeric-cell">{formatDuration(row.averageNs)}</td>
+                <td className="numeric-cell">{formatDuration(row.medianNs)}</td>
+                <td className="numeric-cell">{formatDuration(row.p95Ns)}</td>
+                <td className="numeric-cell">{formatNumber(row.throughput / 1000000, 2)}M/s</td>
+                <td className="numeric-cell">{formatBandwidth(row.bandwidthMBps)}</td>
                 <td className="numeric-cell">{formatNumber(row.speedup, 2)}×</td>
                 <td className="numeric-cell">{formatNumber(row.heapBytes / 1048576, 2)} MB</td>
                 <td className="numeric-cell">{row.gcCount} / {row.gcTimeMs}</td>
                 <td><span className={`match-indicator ${row.resultsMatch ? '' : 'mismatch'}`}><i />{row.resultsMatch ? 'Match' : 'Mismatch'}</span></td>
               </tr>
             ))}
-            {!loading && rowsForSize.length === 0 && <tr><td colSpan="8" className="table-empty">No results for this dataset size.</td></tr>}
+            {!loading && memoryRows.length === 0 && <tr><td colSpan="10" className="table-empty">No memory copy results for this dataset size.</td></tr>}
           </tbody>
         </table></div>
-        <p className="table-footnote">Heap delta is sampled JVM heap usage from the CSV. Off-heap native memory is not included in this figure. Speedup baselines are generated by the Java benchmark report.</p>
+        <p className="table-footnote">Heap delta is sampled JVM heap usage from the CSV. Off-heap native memory is not included in this figure. Each table uses its own baseline shown in the heading.</p>
       </section>
       <div className="snapshot-caption"><span><i />Data from <code>target/module4-results.csv</code></span><span>Refresh the CSV after running a new benchmark to update this snapshot.</span></div>
     </div>
@@ -489,13 +571,15 @@ function BenchmarksPage({ rows, loading, error, refresh }) {
 
 function MemoryPage({ rows, loading, error, refresh }) {
   const [selectedSize, setSelectedSize] = useState(sizeOptions[sizeOptions.length - 1]);
-  const memoryRows = rows.filter((row) => row.elements === selectedSize
-    && row.implementation.toLowerCase().includes('memory copy'));
+  const memoryRows = sortByOrder(
+    rows.filter((row) => row.elements === selectedSize && isMemoryRow(row)),
+    memoryOrder
+  );
 
   return (
     <div className="page-content">
       <SectionTitle eyebrow="MODULE 1 · MEMORY" title="Memory analysis"
-        description="Inspect recorded heap observations from the Module 4 memory-copy benchmark."
+        description="Inspect recorded heap observations and copy throughput from the Module 4 memory-copy benchmark."
         action={<button className="secondary-button" onClick={refresh} disabled={loading}><Icon name="refresh" size={16} />{loading ? 'Refreshing…' : 'Refresh snapshot'}</button>} />
       {error && <div className="notice notice-error" role="alert">{error}</div>}
       <div className="benchmark-controls panel">
@@ -514,13 +598,14 @@ function MemoryPage({ rows, loading, error, refresh }) {
             </div>
             <MiniBars rows={rows} size={selectedSize} />
             <div className="table-scroll"><table>
-              <thead><tr><th>Implementation</th><th>Heap delta</th><th>Average copy time</th><th>Throughput</th><th>GC count / ms</th></tr></thead>
+              <thead><tr><th>Implementation</th><th>Heap delta</th><th>Avg / Med time</th><th>Throughput</th><th>Bandwidth</th><th>GC #/ms</th></tr></thead>
               <tbody>{memoryRows.map((row) => (
                 <tr key={row.implementation}>
-                  <td>{row.implementation}</td>
+                  <td><span className="implementation-name"><i style={{ backgroundColor: colors[row.implementation] ?? '#91a3b8' }} />{row.implementation}</span></td>
                   <td className="numeric-cell">{formatNumber(row.heapBytes, 0)} bytes</td>
-                  <td className="numeric-cell">{formatDuration(row.averageNs)}</td>
+                  <td className="numeric-cell">{formatDuration(row.averageNs)} / {formatDuration(row.medianNs)}</td>
                   <td className="numeric-cell">{formatNumber(row.throughput / 1000000, 2)}M/s</td>
+                  <td className="numeric-cell">{formatBandwidth(row.bandwidthMBps)}</td>
                   <td className="numeric-cell">{row.gcCount} / {row.gcTimeMs}</td>
                 </tr>
               ))}</tbody>
@@ -536,8 +621,8 @@ function AboutPage() {
   const modules = [
     { number: '01', title: 'Foreign Memory Manager', description: 'Confined Arena-backed float storage with checked access and deterministic native-memory cleanup.' },
     { number: '02', title: 'SIMD Math Engine', description: 'Java Vector API arithmetic and reductions, including scalar tails and off-heap processing.' },
-    { number: '03', title: 'Native C Arithmetic', description: 'Calls native C math functions through the Java Foreign Function & Memory API.' },
-    { number: '04', title: 'Native Pricing & Benchmarks', description: 'Black-Scholes and Monte Carlo pricing integrations, plus a repeatable performance benchmark harness.' },
+    { number: '03', title: 'Native C Arithmetic & Pricing', description: 'Calls native C math, Black-Scholes, and Monte Carlo pricing functions through the Java FFM API.' },
+    { number: '04', title: 'Performance & Benchmarking', description: 'Repeatable fused compute and memory-copy benchmark suite with median, P95, StdDev, throughput, bandwidth, and CSV reporting.' },
   ];
 
   return (
@@ -546,7 +631,7 @@ function AboutPage() {
         description="A Java 25 exploration of quantitative pricing, modern memory access, and native interoperability." />
       <section className="panel about-intro">
         <span className="panel-kicker">OFF-HEAP QUANTITATIVE PRICING ENGINE</span>
-        <p>PanamaMatrix combines the Java Foreign Function &amp; Memory API and Vector API with native C routines. This dashboard is a separate React/Vite application for project information and recorded benchmark snapshots. It does not provide a backend connection.</p>
+        <p>PanamaMatrix combines the Java Foreign Function &amp; Memory API and Vector API with native C routines. This dashboard is a separate React/Vite application displaying recorded benchmark snapshots. The Spring Boot pricing API lives in the Java backend and is decoupled from this static UI.</p>
       </section>
       <div className="module-grid">
         {modules.map((module) => (
@@ -592,8 +677,8 @@ export default function App() {
         <div className="sidebar-card">
           <div className="sidebar-card-icon"><Icon name="bolt" size={17} /></div>
           <strong>Engine status</strong>
-          <span><i className="status-dot" />Java modules available</span>
-          <small>UI integration not configured</small>
+          <span><i className="status-dot" />Modules 01–04 active</span>
+          <small>Snapshot dashboard (CSV)</small>
         </div>
         <div className="sidebar-user">
           <div className="avatar">PM</div><div><strong>PanamaMatrix</strong><span>Quant workspace</span></div><span className="user-menu">···</span>

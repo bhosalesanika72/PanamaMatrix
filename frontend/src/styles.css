@@ -175,6 +175,7 @@ th:first-child, td:first-child { padding-left: 19px; }
 .match-indicator.mismatch { color: #e29387; }
 .table-empty { padding: 27px; color: #78889c; text-align: center; }
 .table-footnote { margin: 12px 19px 14px; color: #718094; font-size: 9px; line-height: 1.5; }
+.inline-code { padding: 1px 5px; border: 1px solid #283646; border-radius: 4px; color: #b7d8e8; background: #141f2b; font: 10px 'DM Mono', monospace; }
 .app-footer { display: flex; justify-content: space-between; gap: 14px; padding: 14px 38px 17px; border-top: 1px solid #19232e; color: #627286; font-size: 9px; }
 .footer-dot { margin: 0 5px; color: #3e4e60; }
 .mobile-menu, .mobile-scrim { display: none; }

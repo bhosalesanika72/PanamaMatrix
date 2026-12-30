@@ -4,6 +4,10 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
+/**
+ * Entry point for Module 4 – runs computation (Heap/Off-Heap, Scalar/SIMD, Native C)
+ * and memory-copy (allocation+copy and reuse) benchmarks across configured dataset sizes.
+ */
 public final class PerformanceBenchmark {
     private final BenchmarkConfiguration configuration;
     private final ComputationBenchmark computationBenchmark;
@@ -29,7 +33,9 @@ public final class PerformanceBenchmark {
         for (int size : configuration.dataSizesCopy()) {
             results.addAll(computationBenchmark.runAll(size, configuration));
             results.add(memoryBenchmark.runHeapCopy(size, configuration));
+            results.add(memoryBenchmark.runHeapCopyReuse(size, configuration));
             results.add(memoryBenchmark.runOffHeapCopy(size, configuration));
+            results.add(memoryBenchmark.runOffHeapBulkCopy(size, configuration));
         }
         return List.copyOf(results);
     }
@@ -45,17 +51,16 @@ public final class PerformanceBenchmark {
     public static void main(String[] args) throws Exception {
         PerformanceBenchmark benchmark = new PerformanceBenchmark();
         BenchmarkConfiguration configuration = benchmark.getConfiguration();
-        System.out.printf(
-                "Warm-up iterations: %d | Measurement iterations: %d%n",
-                configuration.warmupIterations(), configuration.measurementIterations());
+        System.out.println(configuration.summary());
+
         List<BenchmarkResult> results = benchmark.runAll();
         BenchmarkReportGenerator generator = benchmark.getReportGenerator();
         System.out.print(generator.formatText(results));
 
         Path csvPath = args.length == 0
-                ? Path.of("target", "benchmark-results.csv")
+                ? Path.of("target", "module4-results.csv")
                 : Path.of(args[0]);
         generator.writeCsv(csvPath, results);
-        System.out.println("CSV report: " + csvPath.toAbsolutePath());
+        System.out.println("\nCSV report: " + csvPath.toAbsolutePath());
     }
 }
