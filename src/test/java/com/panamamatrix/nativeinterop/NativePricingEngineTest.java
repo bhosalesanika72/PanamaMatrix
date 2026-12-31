@@ -115,4 +115,26 @@ class NativePricingEngineTest {
                                 OptionType.CALL)
                         .getPrice());
     }
+
+    @Test
+    void satisfiesPutCallParityAcrossMarketScenarios() {
+        PricingInput[] scenarios = {
+                new PricingInput(100.0, 100.0, 0.20, 0.05, 1.0),
+                new PricingInput(120.0, 95.0, 0.35, 0.03, 0.5),
+                new PricingInput(85.0, 110.0, 0.15, 0.07, 2.0),
+                new PricingInput(100.0, 100.0, 0.25, 0.0, 1.0)
+        };
+        for (PricingInput input : scenarios) {
+            double expectedDiff = input.getUnderlyingPrice()
+                    - input.getStrikePrice() * Math.exp(-input.getRiskFreeRate() * input.getTimeToExpiryYears());
+
+            double nativeCall = nativeEngine.blackScholes(input, OptionType.CALL);
+            double nativePut = nativeEngine.blackScholes(input, OptionType.PUT);
+            assertEquals(expectedDiff, nativeCall - nativePut, 1e-6);
+
+            double javaCall = javaFallback.blackScholes(input, OptionType.CALL);
+            double javaPut = javaFallback.blackScholes(input, OptionType.PUT);
+            assertEquals(expectedDiff, javaCall - javaPut, 1e-6);
+        }
+    }
 }

@@ -23,7 +23,7 @@ public class SimdMathEngine {
 
     private final VectorConfiguration configuration;
     private final VectorSpecies<Float> species;
-    private final OffHeapSimdProcessor offHeapProcessor = new OffHeapSimdProcessor();
+    private final OffHeapSimdProcessor offHeapProcessor;
 
     /**
      * Creates a SIMD math engine using the default 256-bit float vector configuration
@@ -45,6 +45,7 @@ public class SimdMathEngine {
         }
         this.configuration = configuration;
         this.species = configuration.getSpecies();
+        this.offHeapProcessor = new OffHeapSimdProcessor(configuration);
     }
 
     /**

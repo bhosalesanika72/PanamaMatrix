@@ -3,6 +3,9 @@ package com.panamamatrix.nativeinterop;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
+import java.lang.foreign.Arena;
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
 import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -46,5 +49,24 @@ class NativeMathEngineTest {
         IllegalStateException error = assertThrows(
                 IllegalStateException.class, () -> NativeLibraryLoader.load(missing));
         assertTrue(error.getMessage().contains(missing.toString()));
+    }
+
+    @Test
+    void rejectsUndersizedSegmentsBeforeNativeMultiplyAdd() {
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment valid = arena.allocate(16L, Float.BYTES);
+            MemorySegment tooSmall = arena.allocate(8L, Float.BYTES);
+            MemorySegment sumSegment = arena.allocate(ValueLayout.JAVA_FLOAT);
+            MemorySegment tinySum = arena.allocate(2L, 1L);
+
+            assertThrows(IllegalArgumentException.class,
+                    () -> engine.multiplyAdd(tooSmall, valid, valid, valid, 4, sumSegment));
+            assertThrows(IllegalArgumentException.class,
+                    () -> engine.multiplyAdd(valid, valid, valid, tooSmall, 4, sumSegment));
+            assertThrows(IllegalArgumentException.class,
+                    () -> engine.multiplyAdd(valid, valid, valid, valid, 4, tinySum));
+            assertThrows(IllegalArgumentException.class,
+                    () -> engine.multiplyAdd(valid, valid, valid, valid, -1, sumSegment));
+        }
     }
 }

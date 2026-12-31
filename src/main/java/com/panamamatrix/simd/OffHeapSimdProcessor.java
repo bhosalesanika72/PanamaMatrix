@@ -17,8 +17,26 @@ import java.nio.ByteOrder;
  */
 public class OffHeapSimdProcessor {
 
-    private static final VectorSpecies<Float> SPECIES = FloatVector.SPECIES_256;
     private static final ValueLayout.OfFloat FLOAT_LAYOUT = ValueLayout.JAVA_FLOAT;
+
+    private final VectorConfiguration configuration;
+    private final VectorSpecies<Float> species;
+
+    public OffHeapSimdProcessor() {
+        this(VectorConfiguration.forSpecies256());
+    }
+
+    public OffHeapSimdProcessor(VectorConfiguration configuration) {
+        if (configuration == null) {
+            throw new IllegalArgumentException("VectorConfiguration must not be null.");
+        }
+        this.configuration = configuration;
+        this.species = configuration.getSpecies();
+    }
+
+    public VectorConfiguration getConfiguration() {
+        return configuration;
+    }
 
     private enum Operation {
         ADD(VectorOperators.ADD),
@@ -68,14 +86,14 @@ public class OffHeapSimdProcessor {
                     "Off-heap memory managers must have the same element count.");
         }
 
-        int upperBound = SPECIES.loopBound(length);
+        int upperBound = species.loopBound(length);
         int i = 0;
-        for (; i < upperBound; i += SPECIES.length()) {
+        for (; i < upperBound; i += species.length()) {
             long byteOffset = (long) i * Float.BYTES;
             FloatVector leftVector =
-                    FloatVector.fromMemorySegment(SPECIES, leftSegment, byteOffset, ByteOrder.nativeOrder());
+                    FloatVector.fromMemorySegment(species, leftSegment, byteOffset, ByteOrder.nativeOrder());
             FloatVector rightVector =
-                    FloatVector.fromMemorySegment(SPECIES, rightSegment, byteOffset, ByteOrder.nativeOrder());
+                    FloatVector.fromMemorySegment(species, rightSegment, byteOffset, ByteOrder.nativeOrder());
             leftVector.lanewise(operator.vectorOperator, rightVector)
                     .intoMemorySegment(resultSegment, byteOffset, ByteOrder.nativeOrder());
         }

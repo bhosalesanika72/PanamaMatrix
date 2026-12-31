@@ -1,9 +1,11 @@
 package com.panamamatrix.simd;
 
 import com.panamamatrix.memory.OffHeapMemoryManager;
+import jdk.incubator.vector.FloatVector;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class OffHeapSimdProcessorTest {
@@ -67,5 +69,29 @@ class OffHeapSimdProcessorTest {
             left.close();
         }
         org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class, () -> left.readFloat(0));
+    }
+
+    @Test
+    void respectsConfiguredVectorSpeciesAndRejectsNullConfig() {
+        assertThrows(IllegalArgumentException.class, () -> new OffHeapSimdProcessor(null));
+
+        VectorConfiguration config128 = new VectorConfiguration(FloatVector.SPECIES_128);
+        SimdMathEngine engine128 = new SimdMathEngine(config128);
+        OffHeapSimdProcessor processor128 = new OffHeapSimdProcessor(config128);
+        assertEquals(FloatVector.SPECIES_128, processor128.getConfiguration().getSpecies());
+
+        float[] leftValues = {1, 2, 3, 4, 5, 6, 7};
+        float[] rightValues = {7, 6, 5, 4, 3, 2, 1};
+        try (OffHeapMemoryManager left = new OffHeapMemoryManager(leftValues.length);
+             OffHeapMemoryManager right = new OffHeapMemoryManager(rightValues.length);
+             OffHeapMemoryManager result = new OffHeapMemoryManager(leftValues.length)) {
+            left.writeFloats(leftValues);
+            right.writeFloats(rightValues);
+
+            engine128.add(left, right, result);
+            assertArrayEquals(scalar.add(leftValues, rightValues), result.readAllFloats(), 1e-6f);
+            processor128.multiply(left, right, result);
+            assertArrayEquals(scalar.multiply(leftValues, rightValues), result.readAllFloats(), 1e-6f);
+        }
     }
 }

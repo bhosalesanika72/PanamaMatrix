@@ -6,10 +6,10 @@ PanamaMatrix is a Java 25 Maven project exploring the Foreign Function & Memory 
 
 ## Implemented modules
 
-1. **Foreign Memory Manager** — allocates float storage in a confined `Arena`, supports checked reads and writes, and releases native memory deterministically.
-2. **SIMD Math Engine** — uses `FloatVector.SPECIES_256` for arithmetic and reductions, handles scalar tail elements, and includes scalar, financial, and off-heap processors plus a benchmark.
-3. **Native C arithmetic** — builds a native DLL and calls float add, subtract, multiply, divide, and sum functions through the Java 25 FFM API.
-4. **Native pricing integration** — calls C implementations of the normal PDF/CDF, Black–Scholes call/put pricing, and seeded Monte Carlo pricing. `NativePricingEngine` binds functions with `Linker`, `SymbolLookup`, `FunctionDescriptor`, and `MethodHandle`; call-scoped confined `Arena`s own result segments and close deterministically. `PricingService` selects configured `BlackScholesPricingModel` instances through the existing `PricingModel` contract and routes Monte Carlo requests through the same engine.
+1. **Foreign Memory Manager** — allocates float storage in a confined `Arena`, supports checked scalar and batch reads/writes, in-place updates, safe reallocation, O(1) usage statistics, and deterministic cleanup via `try-with-resources`.
+2. **SIMD Math Engine** — uses `FloatVector.SPECIES_256` (configurable via `VectorConfiguration`) for arithmetic and reductions, handles scalar tail elements, and includes scalar, financial, and off-heap processors (`OffHeapSimdProcessor` honors the configured `VectorConfiguration`) plus a benchmark.
+3. **Native C arithmetic** — builds a native DLL and calls float add, subtract, multiply, divide, sum (via bulk `MemorySegment.copy`), and batched `multiplyAdd` (with pre-call segment byte-size validation) through the Java 25 FFM API.
+4. **Native pricing integration & HTTP API** — calls C implementations of the normal PDF/CDF, Black–Scholes call/put pricing (verified against put-call parity), and seeded Monte Carlo pricing. `NativePricingEngine` binds functions with `Linker`, `SymbolLookup`, `FunctionDescriptor`, and `MethodHandle`; call-scoped confined `Arena`s own result segments and close deterministically. `PricingService` selects configured `BlackScholesPricingModel` instances through the existing `PricingModel` contract and routes Monte Carlo requests through the same engine. A Spring Boot REST controller (`PricingController`) exposes `POST /api/pricing/black-scholes` on port `8081`.
 
 If the native pricing library cannot be loaded, `NativePricingEngine` uses equivalent Java implementations and includes the selected backend in its status/model description. `NativeMathEngine` remains the strict native-only arithmetic API. The normal CDF uses a polynomial approximation; the Java fallback uses the same approximation for consistent results. Pricing inputs reject non-finite values; pricing methods validate option type and Monte Carlo path count and report non-finite prices as arithmetic errors.
 
@@ -30,6 +30,31 @@ From PowerShell in the project root:
 ```powershell
 mvn clean test
 ```
+
+Latest verified test run (2026-12-31, Windows 11 x64, JDK 25.0.5.1, MSYS2 UCRT64 GCC): **73 tests run, 0 failures, 0 errors, 0 skipped** (`BUILD SUCCESS`).
+
+## Spring Boot Pricing API
+
+Start the backend API on port `8081` (configured in `src/main/resources/application.properties`):
+
+```powershell
+mvn spring-boot:run -Dspring-boot.run.jvmArguments="--enable-native-access=ALL-UNNAMED --add-modules jdk.incubator.vector"
+```
+
+Endpoint: `POST http://localhost:8081/api/pricing/black-scholes`
+
+```json
+{
+  "underlyingPrice": 100.0,
+  "strikePrice": 105.0,
+  "volatility": 0.24,
+  "riskFreeRate": 0.045,
+  "timeToExpiryYears": 0.75,
+  "optionType": "CALL"
+}
+```
+
+Note: `panamamatrix.frontend-origin` is set to `http://localhost:5174` in `application.properties`; adjust it if running Vite on its default port `http://localhost:5173` and connecting a live UI client.
 
 ## Frontend dashboard
 
@@ -98,14 +123,14 @@ Run the Module 4 native-vs-Java Monte Carlo benchmark (optional argument: path c
 java --enable-native-access=ALL-UNNAMED --add-modules jdk.incubator.vector --class-path target/classes com.panamamatrix.nativeinterop.NativePricingBenchmark 1000000
 ```
 
-One run on Windows 11 x64, JDK 25.0.5.1, for 1,000,000 paths reported:
+One run on Windows 11 x64, JDK 25.0.5.1 (2026-12-31), for 1,000,000 paths reported:
 
 | Implementation | Median time | Throughput |
 | --- | ---: | ---: |
-| Native C | 61.08 ms | 16.37 million paths/s |
-| Java fallback | 45.53 ms | 21.96 million paths/s |
+| Native C | 81.20 ms | 12.32 million paths/s |
+| Java fallback | 59.54 ms | 16.80 million paths/s |
 
-Prices agreed to 12 decimal places for the same seed. In this measurement, Java's optimized math routines were about 1.34x faster; native execution is not assumed to be faster for every workload. Results varied across repeated runs and depend on compiler, JVM warmup, and hardware.
+Prices agreed exactly to 12 decimal places (`12.625429861100 vs 12.625429861100`) for the same seed. In this measurement, Java's optimized math routines were faster (`0.73x` native speedup); native execution is not assumed to be faster for every workload. Results vary across runs and depend on compiler, JVM warm-up, and hardware.
 
 Run the interactive Module 1 demo from PowerShell after building:
 

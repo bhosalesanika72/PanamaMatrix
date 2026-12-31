@@ -64,8 +64,8 @@ public final class NativeMathEngine {
             MemorySegment input = values.length == 0
                     ? MemorySegment.NULL
                     : arena.allocate((long) values.length * Float.BYTES, Float.BYTES);
-            for (int i = 0; i < values.length; i++) {
-                input.setAtIndex(ValueLayout.JAVA_FLOAT, i, values[i]);
+            if (values.length > 0) {
+                MemorySegment.copy(values, 0, input, ValueLayout.JAVA_FLOAT, 0L, values.length);
             }
             MemorySegment output = arena.allocate(ValueLayout.JAVA_FLOAT);
             int status;
@@ -99,6 +99,16 @@ public final class NativeMathEngine {
         if (length < 0) {
             throw new IllegalArgumentException("Native array length must be non-negative.");
         }
+        long requiredBytes = Math.multiplyExact(length, (long) Float.BYTES);
+        if (resultSum.byteSize() < Float.BYTES) {
+            throw new IllegalArgumentException(
+                    "Result sum segment must hold at least " + Float.BYTES + " bytes.");
+        }
+        if (length > 0) {
+            requireSegmentSize("left", left, requiredBytes);
+            requireSegmentSize("right", right, requiredBytes);
+            requireSegmentSize("result", result, requiredBytes);
+        }
         int status;
         try {
             status = (int) bindings.multiplyAdd().invokeExact(
@@ -125,6 +135,14 @@ public final class NativeMathEngine {
             }
             checkStatus(operation, status);
             return output.get(ValueLayout.JAVA_FLOAT, 0);
+        }
+    }
+
+    private void requireSegmentSize(String name, MemorySegment segment, long requiredBytes) {
+        if (segment.byteSize() < requiredBytes) {
+            throw new IllegalArgumentException(
+                    "Native " + name + " segment is too small: expected at least "
+                            + requiredBytes + " bytes, got " + segment.byteSize() + ".");
         }
     }
 
