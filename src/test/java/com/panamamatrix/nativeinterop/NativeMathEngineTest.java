@@ -64,6 +64,8 @@ class NativeMathEngineTest {
             assertThrows(IllegalArgumentException.class,
                     () -> engine.multiplyAdd(valid, valid, valid, tooSmall, 4, sumSegment));
             assertThrows(IllegalArgumentException.class,
+                    () -> engine.multiplyAdd(valid, valid, tooSmall, valid, 4, sumSegment));
+            assertThrows(IllegalArgumentException.class,
                     () -> engine.multiplyAdd(valid, valid, valid, valid, 4, tinySum));
             assertThrows(IllegalArgumentException.class,
                     () -> engine.multiplyAdd(valid, valid, valid, valid, -1, sumSegment));

@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
+const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '');
+
 const pages = [
   { id: 'overview', label: 'Dashboard', icon: 'grid' },
   { id: 'pricing', label: 'Option Pricing', icon: 'sliders' },
@@ -362,24 +364,171 @@ function MiniBars({ rows, size }) {
   );
 }
 
-function PricingPage() {
+function useBackendHealth() {
+  const [health, setHealth] = useState({ status: 'CHECKING', nativeAvailable: false, backend: '' });
+
+  const check = useCallback(() => {
+    setHealth((prev) => ({ ...prev, status: 'CHECKING' }));
+    fetch(`${API_BASE}/api/pricing/health`)
+      .then((response) => {
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        return response.json();
+      })
+      .then((data) => {
+        setHealth({
+          status: data.status === 'UP' ? 'UP' : 'OFFLINE',
+          nativeAvailable: Boolean(data.nativeAvailable),
+          backend: data.backend ?? '',
+        });
+      })
+      .catch(() => {
+        setHealth({ status: 'OFFLINE', nativeAvailable: false, backend: '' });
+      });
+  }, []);
+
+  useEffect(() => {
+    check();
+  }, [check]);
+
+  return { health, checkHealth: check };
+}
+
+function PricingPage({ health, checkHealth }) {
+  const [form, setForm] = useState({
+    underlyingPrice: '100',
+    strikePrice: '105',
+    volatility: '0.24',
+    riskFreeRate: '0.045',
+    timeToExpiryYears: '0.75',
+    optionType: 'CALL',
+  });
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+  const [result, setResult] = useState(null);
+
+  const updateField = (name) => (event) => {
+    setForm((prev) => ({ ...prev, [name]: event.target.value }));
+  };
+
+  const handleSubmit = async (event) => {
+    event.preventDefault();
+    setError('');
+    setResult(null);
+
+    const payload = {
+      underlyingPrice: Number(form.underlyingPrice),
+      strikePrice: Number(form.strikePrice),
+      volatility: Number(form.volatility),
+      riskFreeRate: Number(form.riskFreeRate),
+      timeToExpiryYears: Number(form.timeToExpiryYears),
+      optionType: form.optionType,
+    };
+
+    if (!Number.isFinite(payload.underlyingPrice) || payload.underlyingPrice <= 0
+      || !Number.isFinite(payload.strikePrice) || payload.strikePrice <= 0) {
+      setError('Underlying and strike prices must be finite positive numbers.');
+      return;
+    }
+    if (!Number.isFinite(payload.volatility) || payload.volatility < 0
+      || !Number.isFinite(payload.timeToExpiryYears) || payload.timeToExpiryYears < 0
+      || !Number.isFinite(payload.riskFreeRate)) {
+      setError('Volatility and time must be non-negative finite numbers; risk-free rate must be finite.');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const response = await fetch(`${API_BASE}/api/pricing/black-scholes`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(data.message || `Pricing request failed with status ${response.status}.`);
+      }
+      setResult({ ...data, input: payload });
+    } catch (requestError) {
+      setError(requestError.message === 'Failed to fetch'
+        ? 'Could not reach the Spring Boot pricing API on port 8081. Start the backend and try again.'
+        : requestError.message);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const isOnline = health.status === 'UP';
+
   return (
     <div className="page-content">
-      <SectionTitle eyebrow="PRICING · BACKEND API" title="Option pricing"
-        description="Black-Scholes pricing is exposed by the Spring Boot API (/api/pricing/black-scholes); this static dashboard does not invoke it live." />
-      <section className="panel unavailable-panel">
-        <div className="unavailable-icon"><Icon name="sliders" size={22} /></div>
+      <SectionTitle eyebrow="PRICING · LIVE BACKEND API" title="Option pricing"
+        description="Calculate European Black–Scholes option prices using the Spring Boot API and Panama FFM backend."
+        action={<button className="secondary-button" onClick={checkHealth} disabled={health.status === 'CHECKING'}><Icon name="refresh" size={16} />{health.status === 'CHECKING' ? 'Checking…' : 'Check backend'}</button>} />
+
+      <div className={`api-status-bar panel ${isOnline ? 'online' : 'offline'}`}>
+        <span className={`capability-indicator ${isOnline ? 'ready' : 'missing'}`} />
         <div>
-          <span className="panel-kicker">STATIC SNAPSHOT DASHBOARD</span>
-          <h3>Live pricing calls are decoupled from this benchmark view</h3>
-          <p>The Java backend defines <code className="inline-code">PricingController</code> with <code className="inline-code">POST /api/pricing/black-scholes</code> (Java and Panama FFM native C fallback). To avoid mixing live API state with recorded benchmark snapshots, this dashboard remains read-only and displays verified Module 4 CSV output.</p>
+          <strong>{isOnline ? 'Pricing API online' : health.status === 'CHECKING' ? 'Checking pricing API…' : 'Pricing API offline'}</strong>
+          <small>{isOnline
+            ? `Active backend: ${health.backend}`
+            : 'Start it with: mvn spring-boot:run -Dspring-boot.run.jvmArguments="--enable-native-access=ALL-UNNAMED --add-modules jdk.incubator.vector"'}</small>
         </div>
-      </section>
+        <span className="subtle-tag">POST /api/pricing/black-scholes</span>
+      </div>
+
+      <div className="pricing-grid">
+        <form className="panel pricing-form" onSubmit={handleSubmit} noValidate>
+          <div className="panel-heading">
+            <div><span className="panel-kicker">MODEL INPUTS</span><h3>Black–Scholes parameters</h3></div>
+            <div className="segmented-control" role="group" aria-label="Option type">
+              <button type="button" className={form.optionType === 'CALL' ? 'active' : ''} onClick={() => setForm((p) => ({ ...p, optionType: 'CALL' }))}>CALL</button>
+              <button type="button" className={form.optionType === 'PUT' ? 'active' : ''} onClick={() => setForm((p) => ({ ...p, optionType: 'PUT' }))}>PUT</button>
+            </div>
+          </div>
+
+          <div className="form-grid">
+            <label className="form-field"><span>Underlying price (S)</span><input type="number" step="any" min="0" value={form.underlyingPrice} onChange={updateField('underlyingPrice')} /></label>
+            <label className="form-field"><span>Strike price (K)</span><input type="number" step="any" min="0" value={form.strikePrice} onChange={updateField('strikePrice')} /></label>
+            <label className="form-field"><span>Volatility (σ, e.g. 0.24)</span><input type="number" step="any" min="0" value={form.volatility} onChange={updateField('volatility')} /></label>
+            <label className="form-field"><span>Risk-free rate (r, e.g. 0.045)</span><input type="number" step="any" value={form.riskFreeRate} onChange={updateField('riskFreeRate')} /></label>
+            <label className="form-field"><span>Time to expiry (years)</span><input type="number" step="any" min="0" value={form.timeToExpiryYears} onChange={updateField('timeToExpiryYears')} /></label>
+          </div>
+
+          {error && <div className="notice notice-error" role="alert">{error}</div>}
+          <button type="submit" className="primary-button pricing-submit" disabled={submitting}>
+            <Icon name="bolt" size={16} />{submitting ? 'Calculating…' : `Calculate ${form.optionType} price`}
+          </button>
+        </form>
+
+        <section className="panel pricing-result-panel">
+          <div className="panel-heading">
+            <div><span className="panel-kicker">API RESPONSE</span><h3>Calculated option price</h3></div>
+            <span className="subtle-tag">{result ? result.input.optionType : 'Awaiting request'}</span>
+          </div>
+          {result ? (
+            <div className="price-result-body">
+              <div className="price-display">
+                <span>Theoretical price</span>
+                <strong>{formatNumber(result.price, 6)}</strong>
+              </div>
+              <div className="result-meta">
+                <div><span>Model &amp; backend</span><strong>{result.modelName}</strong></div>
+                <div><span>Spot / Strike</span><strong>{result.input.underlyingPrice} / {result.input.strikePrice}</strong></div>
+                <div><span>Volatility / Rate / Time</span><strong>{result.input.volatility} / {result.input.riskFreeRate} / {result.input.timeToExpiryYears}y</strong></div>
+              </div>
+            </div>
+          ) : (
+            <div className="empty-state price-empty">
+              Submit parameters to request a live calculation from the Java pricing service. No placeholder prices are displayed.
+            </div>
+          )}
+        </section>
+      </div>
     </div>
   );
 }
 
-function OverviewPage({ rows, loading, error, refresh, setPage }) {
+function OverviewPage({ rows, loading, error, refresh, setPage, health }) {
   const memoryRows = rows.filter((row) => row.elements === 1000000 && isMemoryRow(row));
   const selectedRows = rows.filter((row) => row.elements === 1000000 && implementationOrder.includes(row.implementation));
 
@@ -438,7 +587,7 @@ function OverviewPage({ rows, loading, error, refresh, setPage }) {
           <h3>What’s online</h3>
           <div className="capability"><span className="capability-indicator ready" /><div><strong>Java pricing model</strong><small>Black–Scholes · Java / native fallback</small></div><span className="capability-tag">In project</span></div>
           <div className="capability"><span className="capability-indicator ready" /><div><strong>Module 4 benchmarks</strong><small>{rows.length ? `${rows.length} recorded measurements` : 'Snapshot unavailable'}</small></div><span className="capability-tag">{rows.length ? 'Snapshot' : 'Offline'}</span></div>
-          <div className="capability"><span className="capability-indicator ready" /><div><strong>HTTP pricing API</strong><small>Spring Boot · POST /api/pricing/black-scholes</small></div><span className="capability-tag">In backend</span></div>
+          <div className="capability"><span className={`capability-indicator ${health.status === 'UP' ? 'ready' : 'missing'}`} /><div><strong>HTTP pricing API</strong><small>{health.status === 'UP' ? health.backend : 'Spring Boot · POST /api/pricing/black-scholes'}</small></div><span className={`capability-tag ${health.status === 'UP' ? '' : 'warning-tag'}`}>{health.status === 'UP' ? 'Online' : 'Offline'}</span></div>
           <div className="capability"><span className="capability-indicator missing" /><div><strong>Option Greeks</strong><small>Not returned by PricingResult</small></div><span className="capability-tag warning-tag">Unavailable</span></div>
         </section>
       </div>
@@ -631,7 +780,7 @@ function AboutPage() {
         description="A Java 25 exploration of quantitative pricing, modern memory access, and native interoperability." />
       <section className="panel about-intro">
         <span className="panel-kicker">OFF-HEAP QUANTITATIVE PRICING ENGINE</span>
-        <p>PanamaMatrix combines the Java Foreign Function &amp; Memory API and Vector API with native C routines. This dashboard is a separate React/Vite application displaying recorded benchmark snapshots. The Spring Boot pricing API lives in the Java backend and is decoupled from this static UI.</p>
+        <p>PanamaMatrix combines the Java Foreign Function &amp; Memory API and Vector API with native C routines. This React/Vite dashboard connects directly to the Spring Boot pricing API for live Black–Scholes calculations while presenting recorded Module 4 benchmark snapshots from CSV.</p>
       </section>
       <div className="module-grid">
         {modules.map((module) => (
@@ -650,6 +799,7 @@ export default function App() {
   const [page, setPage] = useState('overview');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const { rows, loading, error, refresh } = useBenchmarkData();
+  const { health, checkHealth } = useBackendHealth();
   const activePage = pages.find((item) => item.id === page);
 
   const navigate = (id) => {
@@ -677,8 +827,8 @@ export default function App() {
         <div className="sidebar-card">
           <div className="sidebar-card-icon"><Icon name="bolt" size={17} /></div>
           <strong>Engine status</strong>
-          <span><i className="status-dot" />Modules 01–04 active</span>
-          <small>Snapshot dashboard (CSV)</small>
+          <span><i className={`status-dot ${health.status === 'UP' ? '' : 'status-dot-offline'}`} />{health.status === 'UP' ? 'Pricing API online' : 'API offline · CSV mode'}</span>
+          <small>{health.status === 'UP' ? (health.nativeAvailable ? 'Native C (Panama FFM)' : 'Java fallback') : 'Modules 01–04 ready'}</small>
         </div>
         <div className="sidebar-user">
           <div className="avatar">PM</div><div><strong>PanamaMatrix</strong><span>Quant workspace</span></div><span className="user-menu">···</span>
@@ -692,14 +842,14 @@ export default function App() {
           <div className="topbar-right"><span className="environment-pill"><i />LOCAL ENVIRONMENT</span><div className="topbar-divider" /><span className="date-label">MODULES 01—04</span></div>
         </header>
         {page === 'pricing'
-          ? <PricingPage />
+          ? <PricingPage health={health} checkHealth={checkHealth} />
           : page === 'benchmarks'
             ? <BenchmarksPage rows={rows} loading={loading} error={error} refresh={refresh} />
             : page === 'memory'
               ? <MemoryPage rows={rows} loading={loading} error={error} refresh={refresh} />
               : page === 'about'
                 ? <AboutPage />
-                : <OverviewPage rows={rows} loading={loading} error={error} refresh={refresh} setPage={navigate} />}
+                : <OverviewPage rows={rows} loading={loading} error={error} refresh={refresh} setPage={navigate} health={health} />}
         <footer className="app-footer"><span>PanamaMatrix <span className="footer-dot">·</span> Off-Heap Quantitative Pricing Engine</span><span>Java 25 <span className="footer-dot">·</span> Foreign Memory API <span className="footer-dot">·</span> Vector API</span></footer>
       </main>
     </div>

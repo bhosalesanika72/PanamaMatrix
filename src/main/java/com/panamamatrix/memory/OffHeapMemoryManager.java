@@ -158,9 +158,7 @@ public class OffHeapMemoryManager implements AutoCloseable {
 
         Arena oldArena = this.arena;
         MemorySegment oldSegment = this.segment;
-        boolean hadActiveAllocation = oldArena != null && oldSegment != null && oldSegment.scope().isAlive();
-
-        if (hadActiveAllocation) {
+        if (oldArena != null && oldSegment != null && oldSegment.scope().isAlive()) {
             try {
                 oldArena.close();
             } catch (RuntimeException | Error ex) {

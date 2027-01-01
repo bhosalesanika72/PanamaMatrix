@@ -31,6 +31,14 @@ public class PricingService {
         return "Pricing service: active using " + pricingEngine.getBackendDescription() + ".";
     }
 
+    public boolean isNativeAvailable() {
+        return pricingEngine.isNativeAvailable();
+    }
+
+    public String getBackendDescription() {
+        return pricingEngine.getBackendDescription();
+    }
+
     public PricingResult priceBlackScholes(PricingInput input, OptionType optionType) {
         if (optionType == null) {
             throw new IllegalArgumentException("Option type must not be null.");

@@ -107,6 +107,7 @@ public final class NativeMathEngine {
         if (length > 0) {
             requireSegmentSize("left", left, requiredBytes);
             requireSegmentSize("right", right, requiredBytes);
+            requireSegmentSize("third", third, requiredBytes);
             requireSegmentSize("result", result, requiredBytes);
         }
         int status;

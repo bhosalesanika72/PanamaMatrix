@@ -55,6 +55,7 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 .sidebar-card > span { display: flex; align-items: center; gap: 7px; margin-top: 9px; color: #b0bdc9; font-size: 10px; }
 .sidebar-card > small { display: block; margin: 6px 0 0 13px; color: #728196; font-size: 9px; }
 .status-dot { width: 6px; height: 6px; border-radius: 50%; background: #49d6b2; box-shadow: 0 0 8px #49d6b277; }
+.status-dot-offline { background: #e4ae5b; box-shadow: 0 0 8px #e4ae5b55; }
 .sidebar-user { display: flex; align-items: center; gap: 10px; margin-top: 15px; padding: 14px 3px 2px; border-top: 1px solid #202a36; }
 .avatar { width: 31px; height: 31px; display: grid; place-items: center; border-radius: 7px; color: #b4ddfa; background: #1b3041; font: 600 10px 'DM Mono', monospace; }
 .sidebar-user > div:nth-child(2) { display: grid; gap: 3px; }
@@ -176,6 +177,34 @@ th:first-child, td:first-child { padding-left: 19px; }
 .table-empty { padding: 27px; color: #78889c; text-align: center; }
 .table-footnote { margin: 12px 19px 14px; color: #718094; font-size: 9px; line-height: 1.5; }
 .inline-code { padding: 1px 5px; border: 1px solid #283646; border-radius: 4px; color: #b7d8e8; background: #141f2b; font: 10px 'DM Mono', monospace; }
+.api-status-bar { display: flex; align-items: center; gap: 12px; padding: 13px 16px; margin-bottom: 14px; }
+.api-status-bar.online { border-color: #214a44; }
+.api-status-bar > div { min-width: 0; display: grid; gap: 3px; flex: 1; }
+.api-status-bar strong { color: #e2ecf5; font-size: 11px; font-weight: 600; }
+.api-status-bar small { color: #7f90a3; font: 9px 'DM Mono', monospace; overflow-wrap: anywhere; }
+.pricing-grid { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(290px, .9fr); gap: 14px; }
+.pricing-form, .pricing-result-panel { padding: 20px; }
+.form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 18px; }
+.form-field { display: grid; gap: 6px; }
+.form-field span { color: #8c9bae; font-size: 10px; }
+.form-field input {
+  width: 100%; padding: 9px 11px; border: 1px solid #273444; border-radius: 6px;
+  background: #0d151e; color: #ecf3f9; font: 12px 'DM Mono', monospace;
+}
+.form-field input:focus { border-color: #49d6b2; outline: none; }
+.pricing-submit { width: 100%; margin-top: 18px; }
+.price-result-body { margin-top: 20px; display: grid; gap: 18px; }
+.price-display {
+  padding: 18px 16px; border: 1px solid #214a44; border-radius: 8px;
+  background: linear-gradient(145deg, #132829, #101923); display: grid; gap: 6px;
+}
+.price-display span { color: #7fb9ad; font: 10px 'DM Mono', monospace; letter-spacing: .6px; text-transform: uppercase; }
+.price-display strong { color: #e8fff9; font: 700 32px 'Manrope', sans-serif; letter-spacing: -.8px; }
+.result-meta { display: grid; gap: 10px; }
+.result-meta > div { display: flex; justify-content: space-between; gap: 12px; padding-top: 10px; border-top: 1px solid #202b37; font-size: 10px; }
+.result-meta span { color: #7e8fa3; }
+.result-meta strong { color: #d5e1ec; font: 10px 'DM Mono', monospace; text-align: right; }
+.price-empty { text-align: center; line-height: 1.65; }
 .app-footer { display: flex; justify-content: space-between; gap: 14px; padding: 14px 38px 17px; border-top: 1px solid #19232e; color: #627286; font-size: 9px; }
 .footer-dot { margin: 0 5px; color: #3e4e60; }
 .mobile-menu, .mobile-scrim { display: none; }
@@ -220,10 +249,10 @@ th:first-child, td:first-child { padding-left: 19px; }
   .mobile-menu span { height: 1px; background: #aab8c6; }
   .topbar { justify-content: flex-start; gap: 14px; }
   .topbar-right { margin-left: auto; }
-  .overview-grid, .overview-bottom, .benchmark-grid { grid-template-columns: minmax(0, 1fr); }
+  .overview-grid, .overview-bottom, .benchmark-grid, .pricing-grid { grid-template-columns: minmax(0, 1fr); }
   .memory-panel { min-height: 205px; }
   .memory-comparison { margin-top: 22px; }
-  .module-grid { grid-template-columns: minmax(0, 1fr); }
+  .module-grid, .form-grid { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 600px) {
   .topbar { height: 56px; padding: 0 15px; }

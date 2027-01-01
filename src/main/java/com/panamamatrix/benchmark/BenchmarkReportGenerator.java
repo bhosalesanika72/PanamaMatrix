@@ -32,7 +32,7 @@ public final class BenchmarkReportGenerator {
                 .toList();
 
         if (!computationRows.isEmpty()) {
-            report.append("\n[1] Computation Benchmarks: result[i] = left[i] * right[i] + third[i] + sum\n");
+            report.append("\n[1] Computation Benchmarks: result[i] = left[i] * right[i] + third[i] (followed by sum)\n");
             report.append("    Baseline for Speedup: ").append(COMPUTATION_BASELINE).append('\n');
             appendTable(report, computationRows, results);
         }

@@ -123,25 +123,26 @@ class OffHeapMemoryManagerTest {
 
     @Test
     void releasesMemorySafelyAndPreventsUseAfterRelease() {
-        OffHeapMemoryManager manager = new OffHeapMemoryManager(2);
-        manager.writeFloat(0, 50.0f);
-        assertTrue(manager.isAllocated());
-        assertTrue(manager.isSegmentAlive());
+        try (OffHeapMemoryManager manager = new OffHeapMemoryManager(2)) {
+            manager.writeFloat(0, 50.0f);
+            assertTrue(manager.isAllocated());
+            assertTrue(manager.isSegmentAlive());
 
-        manager.release();
+            manager.release();
 
-        assertFalse(manager.isAllocated());
-        assertFalse(manager.isSegmentAlive());
-        assertEquals(0, manager.getElementCount());
-        assertEquals(0L, manager.getByteSize());
+            assertFalse(manager.isAllocated());
+            assertFalse(manager.isSegmentAlive());
+            assertEquals(0, manager.getElementCount());
+            assertEquals(0L, manager.getByteSize());
 
-        // Double release must be safe and not throw an exception.
-        assertDoesNotThrow(manager::release);
+            // Double release must be safe and not throw an exception.
+            assertDoesNotThrow(manager::release);
 
-        // Accessing memory after release must fail safely.
-        assertThrows(IllegalStateException.class, () -> manager.readFloat(0));
-        assertThrows(IllegalStateException.class, () -> manager.writeFloat(0, 1.0f));
-        assertThrows(IllegalStateException.class, () -> manager.updateFloat(0, 2.0f));
+            // Accessing memory after release must fail safely.
+            assertThrows(IllegalStateException.class, () -> manager.readFloat(0));
+            assertThrows(IllegalStateException.class, () -> manager.writeFloat(0, 1.0f));
+            assertThrows(IllegalStateException.class, () -> manager.updateFloat(0, 2.0f));
+        }
     }
 
     @Test
@@ -159,6 +160,7 @@ class OffHeapMemoryManagerTest {
         assertFalse(managerRef.isAllocated());
         assertFalse(managerRef.isSegmentAlive());
         assertThrows(IllegalStateException.class, () -> managerRef.readFloat(0));
+        managerRef.close();
     }
 
     @Test
@@ -248,24 +250,24 @@ class OffHeapMemoryManagerTest {
 
     @Test
     void rejectsBatchOperationsOnUnallocatedAndClosedMemoryWithClearMessages() {
-        OffHeapMemoryManager manager = new OffHeapMemoryManager();
+        try (OffHeapMemoryManager manager = new OffHeapMemoryManager()) {
+            IllegalStateException beforeAlloc = assertThrows(
+                    IllegalStateException.class, () -> manager.readFloat(0));
+            assertTrue(beforeAlloc.getMessage().toLowerCase().contains("no memory has been allocated"));
+            assertThrows(IllegalStateException.class, () -> manager.writeFloats(new float[]{1.0f}));
+            assertThrows(IllegalStateException.class, () -> manager.readAllFloats());
+            assertThrows(IllegalStateException.class, () -> manager.readFloats(0, 1));
 
-        IllegalStateException beforeAlloc = assertThrows(
-                IllegalStateException.class, () -> manager.readFloat(0));
-        assertTrue(beforeAlloc.getMessage().toLowerCase().contains("no memory has been allocated"));
-        assertThrows(IllegalStateException.class, () -> manager.writeFloats(new float[]{1.0f}));
-        assertThrows(IllegalStateException.class, () -> manager.readAllFloats());
-        assertThrows(IllegalStateException.class, () -> manager.readFloats(0, 1));
+            manager.allocate(2);
+            manager.release();
 
-        manager.allocate(2);
-        manager.release();
-
-        IllegalStateException afterClose = assertThrows(
-                IllegalStateException.class, () -> manager.readFloat(0));
-        assertTrue(afterClose.getMessage().toLowerCase().contains("already been released"));
-        assertThrows(IllegalStateException.class, () -> manager.writeFloats(new float[]{1.0f}));
-        assertThrows(IllegalStateException.class, () -> manager.readAllFloats());
-        assertThrows(IllegalStateException.class, () -> manager.readFloats(0, 1));
+            IllegalStateException afterClose = assertThrows(
+                    IllegalStateException.class, () -> manager.readFloat(0));
+            assertTrue(afterClose.getMessage().toLowerCase().contains("already been released"));
+            assertThrows(IllegalStateException.class, () -> manager.writeFloats(new float[]{1.0f}));
+            assertThrows(IllegalStateException.class, () -> manager.readAllFloats());
+            assertThrows(IllegalStateException.class, () -> manager.readFloats(0, 1));
+        }
     }
 
     @Test
@@ -317,60 +319,60 @@ class OffHeapMemoryManagerTest {
 
     @Test
     void tracksAllocationAndUsageStatisticsAccurately() {
-        OffHeapMemoryManager manager = new OffHeapMemoryManager();
+        try (OffHeapMemoryManager manager = new OffHeapMemoryManager()) {
+            OffHeapMemoryManager.MemoryStats initial = manager.getStats();
+            assertFalse(initial.allocated());
+            assertEquals(0, initial.allocationCount());
+            assertEquals(0, initial.releaseCount());
+            assertEquals(0L, initial.totalBytesAllocated());
+            assertEquals(0L, initial.readCount());
+            assertEquals(0L, initial.writeCount());
+            assertEquals(0L, initial.updateCount());
 
-        OffHeapMemoryManager.MemoryStats initial = manager.getStats();
-        assertFalse(initial.allocated());
-        assertEquals(0, initial.allocationCount());
-        assertEquals(0, initial.releaseCount());
-        assertEquals(0L, initial.totalBytesAllocated());
-        assertEquals(0L, initial.readCount());
-        assertEquals(0L, initial.writeCount());
-        assertEquals(0L, initial.updateCount());
+            manager.allocate(4); // 16 bytes
+            manager.writeFloats(new float[]{1.0f, 2.0f, 3.0f, 4.0f}); // +4 writes
+            manager.writeFloat(0, 10.0f);                               // +1 write (total 5)
+            manager.updateFloat(1, 20.0f);                              // +1 update
+            manager.readFloat(0);                                       // +1 read
+            manager.readAllFloats();                                    // +4 reads (total 5)
 
-        manager.allocate(4); // 16 bytes
-        manager.writeFloats(new float[]{1.0f, 2.0f, 3.0f, 4.0f}); // +4 writes
-        manager.writeFloat(0, 10.0f);                               // +1 write (total 5)
-        manager.updateFloat(1, 20.0f);                              // +1 update
-        manager.readFloat(0);                                       // +1 read
-        manager.readAllFloats();                                    // +4 reads (total 5)
+            // Failed operations must not inflate counters.
+            assertThrows(IndexOutOfBoundsException.class, () -> manager.readFloat(99));
+            assertThrows(IndexOutOfBoundsException.class, () -> manager.writeFloat(-1, 5.0f));
+            assertThrows(IndexOutOfBoundsException.class, () -> manager.updateFloat(4, 5.0f));
 
-        // Failed operations must not inflate counters.
-        assertThrows(IndexOutOfBoundsException.class, () -> manager.readFloat(99));
-        assertThrows(IndexOutOfBoundsException.class, () -> manager.writeFloat(-1, 5.0f));
-        assertThrows(IndexOutOfBoundsException.class, () -> manager.updateFloat(4, 5.0f));
+            OffHeapMemoryManager.MemoryStats active = manager.getStats();
+            assertTrue(active.allocated());
+            assertEquals(4, active.currentElements());
+            assertEquals(16L, active.currentBytes());
+            assertEquals(1, active.allocationCount());
+            assertEquals(0, active.releaseCount());
+            assertEquals(16L, active.totalBytesAllocated());
+            assertEquals(16L, active.peakBytesAllocated());
+            assertEquals(5L, active.writeCount());
+            assertEquals(5L, active.readCount());
+            assertEquals(1L, active.updateCount());
 
-        OffHeapMemoryManager.MemoryStats active = manager.getStats();
-        assertTrue(active.allocated());
-        assertEquals(4, active.currentElements());
-        assertEquals(16L, active.currentBytes());
-        assertEquals(1, active.allocationCount());
-        assertEquals(0, active.releaseCount());
-        assertEquals(16L, active.totalBytesAllocated());
-        assertEquals(16L, active.peakBytesAllocated());
-        assertEquals(5L, active.writeCount());
-        assertEquals(5L, active.readCount());
-        assertEquals(1L, active.updateCount());
+            String report = manager.getStatisticsReport();
+            assertTrue(report.contains("16 bytes"));
+            assertTrue(report.contains("Floats Written"));
+            assertTrue(report.contains("Floats Read"));
+            assertTrue(report.contains("In-Place Updates"));
 
-        String report = manager.getStatisticsReport();
-        assertTrue(report.contains("16 bytes"));
-        assertTrue(report.contains("Floats Written"));
-        assertTrue(report.contains("Floats Read"));
-        assertTrue(report.contains("In-Place Updates"));
+            manager.release();
+            manager.release(); // idempotent: must not increment releaseCount again
 
-        manager.release();
-        manager.release(); // idempotent: must not increment releaseCount again
-
-        OffHeapMemoryManager.MemoryStats released = manager.getStats();
-        assertFalse(released.allocated());
-        assertEquals(0, released.currentElements());
-        assertEquals(0L, released.currentBytes());
-        assertEquals(1, released.allocationCount());
-        assertEquals(1, released.releaseCount());
-        assertEquals(16L, released.totalBytesAllocated());
-        assertEquals(16L, released.peakBytesAllocated());
-        assertEquals(5L, released.writeCount());
-        assertEquals(5L, released.readCount());
-        assertEquals(1L, released.updateCount());
+            OffHeapMemoryManager.MemoryStats released = manager.getStats();
+            assertFalse(released.allocated());
+            assertEquals(0, released.currentElements());
+            assertEquals(0L, released.currentBytes());
+            assertEquals(1, released.allocationCount());
+            assertEquals(1, released.releaseCount());
+            assertEquals(16L, released.totalBytesAllocated());
+            assertEquals(16L, released.peakBytesAllocated());
+            assertEquals(5L, released.writeCount());
+            assertEquals(5L, released.readCount());
+            assertEquals(1L, released.updateCount());
+        }
     }
 }

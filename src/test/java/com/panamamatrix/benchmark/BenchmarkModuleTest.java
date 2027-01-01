@@ -44,7 +44,7 @@ class BenchmarkModuleTest {
         for (int size : configuration.dataSizesCopy()) {
             List<BenchmarkResult> results = benchmark.runAll(size, configuration);
             assertEquals(size == 0 ? 3 : 5, results.size());
-            assertTrue(results.stream().allMatch(BenchmarkResult::resultsMatch));
+            assertTrue(results.stream().allMatch(result -> result.resultsMatch()));
             assertTrue(results.stream().allMatch(result -> result.averageNanos() > 0L));
             assertTrue(results.stream().allMatch(result -> result.medianNanos() > 0L));
             assertTrue(results.stream().allMatch(result -> result.p95Nanos() >= result.medianNanos()));
@@ -61,13 +61,13 @@ class BenchmarkModuleTest {
                 new BenchmarkConfiguration(new int[]{0}, 0, 1);
         List<BenchmarkResult> empty = benchmark.runAll(0, emptyConfig);
         assertEquals(3, empty.size());
-        assertTrue(empty.stream().allMatch(BenchmarkResult::resultsMatch));
+        assertTrue(empty.stream().allMatch(result -> result.resultsMatch()));
 
         BenchmarkConfiguration largeConfig =
                 new BenchmarkConfiguration(new int[]{100_003}, 0, 1);
         List<BenchmarkResult> large = benchmark.runAll(100_003, largeConfig);
         assertEquals(5, large.size());
-        assertTrue(large.stream().allMatch(BenchmarkResult::resultsMatch));
+        assertTrue(large.stream().allMatch(result -> result.resultsMatch()));
     }
 
     @Test
@@ -148,13 +148,15 @@ class BenchmarkModuleTest {
 
         // 5 computation rows + 4 memory copy rows.
         assertEquals(9, results.size());
-        assertTrue(results.stream().allMatch(BenchmarkResult::resultsMatch));
+        assertTrue(results.stream().allMatch(result -> result.resultsMatch()));
 
         BenchmarkReportGenerator generator = benchmark.getReportGenerator();
         String text = generator.formatText(results);
         String csv = generator.formatCsv(results);
         assertTrue(text.contains("PanamaMatrix Module 4"));
         assertTrue(text.contains("Computation Benchmarks"));
+        assertTrue(text.contains(
+                "result[i] = left[i] * right[i] + third[i] (followed by sum)"));
         assertTrue(text.contains("Memory Copy Benchmarks"));
         assertTrue(text.contains("Scalar vs. SIMD & Java vs. Native C Summary"));
         assertTrue(text.contains("Heap + Scalar"));
@@ -192,11 +194,39 @@ class BenchmarkModuleTest {
         try {
             System.setProperty(key, "1000,not_a_number");
             assertThrows(IllegalArgumentException.class, BenchmarkConfiguration::fromSystemProperties);
+            System.setProperty(key, "1000,,2000");
+            assertThrows(IllegalArgumentException.class, BenchmarkConfiguration::fromSystemProperties);
         } finally {
             if (previous == null) {
                 System.clearProperty(key);
             } else {
                 System.setProperty(key, previous);
+            }
+        }
+    }
+
+    @Test
+    void benchmarkConfigurationRejectsMalformedIterationProperties() {
+        String warmupKey = "panamamatrix.benchmark.warmup";
+        String iterationsKey = "panamamatrix.benchmark.iterations";
+        String previousWarmup = System.getProperty(warmupKey);
+        String previousIterations = System.getProperty(iterationsKey);
+        try {
+            System.setProperty(warmupKey, "not_a_number");
+            assertThrows(IllegalArgumentException.class, BenchmarkConfiguration::fromSystemProperties);
+            System.setProperty(warmupKey, "5");
+            System.setProperty(iterationsKey, "not_a_number");
+            assertThrows(IllegalArgumentException.class, BenchmarkConfiguration::fromSystemProperties);
+        } finally {
+            if (previousWarmup == null) {
+                System.clearProperty(warmupKey);
+            } else {
+                System.setProperty(warmupKey, previousWarmup);
+            }
+            if (previousIterations == null) {
+                System.clearProperty(iterationsKey);
+            } else {
+                System.setProperty(iterationsKey, previousIterations);
             }
         }
     }

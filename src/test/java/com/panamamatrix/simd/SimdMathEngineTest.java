@@ -238,9 +238,9 @@ class SimdMathEngineTest {
         List<SimdBenchmark.BenchmarkResult> results = benchmark.runAll(new int[]{7, 8, 11}, 0, 1);
 
         assertEquals(12, results.size());
-        assertTrue(results.stream().allMatch(SimdBenchmark.BenchmarkResult::resultsMatch));
+        assertTrue(results.stream().allMatch(result -> result.resultsMatch()));
         assertEquals(List.of(7, 7, 7, 7, 8, 8, 8, 8, 11, 11, 11, 11),
-                results.stream().map(SimdBenchmark.BenchmarkResult::dataSize).toList());
+                results.stream().map(result -> result.dataSize()).toList());
     }
 
     @Test
