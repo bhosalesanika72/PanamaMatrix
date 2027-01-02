@@ -159,12 +159,17 @@ class BenchmarkModuleTest {
                 "result[i] = left[i] * right[i] + third[i] (followed by sum)"));
         assertTrue(text.contains("Memory Copy Benchmarks"));
         assertTrue(text.contains("Scalar vs. SIMD & Java vs. Native C Summary"));
+        assertTrue(text.contains("Average-Time Speedup"));
+        assertTrue(text.contains("M elem/s"));
+        assertTrue(text.contains("BW GiB/s"));
+        assertTrue(text.contains("Heap SIMD speedup"));
         assertTrue(text.contains("Heap + Scalar"));
         assertTrue(text.contains("Off-heap bulk copy (reuse)"));
         assertTrue(csv.contains("Implementation,Elements,Average_ns,Minimum_ns,Maximum_ns"));
         assertTrue(csv.contains("Median_ns,P95_ns,StdDev_ns,Bandwidth_MB_s"));
         assertTrue(generator.systemInfo().contains("JVM="));
         assertTrue(generator.systemInfo().contains("Cores="));
+        assertTrue(generator.systemInfo().contains("preferred="));
     }
 
     @Test

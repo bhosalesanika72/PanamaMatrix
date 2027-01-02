@@ -94,7 +94,10 @@ public final class BenchmarkReportGenerator {
                 + " | Arch=" + os.getArch()
                 + " | Cores=" + processors
                 + " | Vector=" + vectorConfig.getVectorBitSize() + "-bit ("
-                + vectorConfig.getLaneCount() + " floats/lane)";
+                + vectorConfig.getLaneCount() + " floats/lane, preferred="
+                + vectorConfig.getHardwarePreferredBitSize() + "-bit, "
+                + (vectorConfig.isSupportedNativelyByHardware() ? "hardware-supported" : "split/emulated")
+                + ")";
     }
 
     private void appendTable(
@@ -105,7 +108,7 @@ public final class BenchmarkReportGenerator {
         report.append(String.format(
                 "%-28s %10s %9s %9s %9s %9s %11s %9s %9s %8s %6s%n",
                 "Implementation", "Elements", "Avg ms", "Med ms", "P95 ms", "StdDev",
-                "M ops/s", "BW GB/s", "Speedup", "GC #/ms", "Match"));
+                "M elem/s", "BW GiB/s", "Speedup", "GC #/ms", "Match"));
         report.append("-".repeat(126)).append('\n');
         for (BenchmarkResult result : rows) {
             BenchmarkResult baseline = baselineFor(allResults, result);
@@ -140,11 +143,12 @@ public final class BenchmarkReportGenerator {
             return;
         }
 
-        report.append("\n[3] Scalar vs. SIMD & Java vs. Native C Summary (Average Time Ratio)\n");
+        report.append("\n[3] Scalar vs. SIMD & Java vs. Native C Summary (Average-Time Speedup)\n");
         report.append(String.format(
-                "%10s %14s %16s %16s %16s%n",
-                "Elements", "Heap SIMD/Scl", "OffHeap SIMD/Scl", "Native/HeapScl", "Native/OffSimd"));
-        report.append("-".repeat(78)).append('\n');
+                "%10s %18s %20s %20s %20s%n",
+                "Elements", "Heap SIMD speedup", "Off-heap SIMD speedup",
+                "Native vs. heap speedup", "Native vs. off-heap speedup"));
+        report.append("-".repeat(94)).append('\n');
 
         for (int size : sizes) {
             BenchmarkResult heapScalar = find(computationRows, size, "Heap + Scalar");
@@ -154,7 +158,7 @@ public final class BenchmarkReportGenerator {
             BenchmarkResult nativeC = find(computationRows, size, "Native C");
 
             report.append(String.format(
-                    "%,10d %14s %16s %16s %16s%n",
+                    "%,10d %18s %20s %20s %20s%n",
                     size,
                     formatRatio(heapSimd, heapScalar),
                     formatRatio(offHeapSimd, offHeapScalar),

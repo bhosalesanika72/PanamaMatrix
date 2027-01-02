@@ -239,7 +239,7 @@ public final class ComputationBenchmark {
     ) {
         operation.run();
         float measuredSum = sink;
-        boolean matches = sumMatches(measuredSum, referenceSum) && spotCheckArray(reference, actual);
+        boolean matches = sumMatches(measuredSum, referenceSum) && arraysMatch(reference, actual);
         verifyOrThrow(implementation, matches, measuredSum, referenceSum);
         return BenchmarkSupport.measure(
                 implementation, size, bytesPerIteration, configuration, operation, matches);
@@ -257,7 +257,7 @@ public final class ComputationBenchmark {
     ) {
         operation.run();
         float measuredSum = sink;
-        boolean matches = sumMatches(measuredSum, referenceSum) && spotCheckSegment(reference, actual);
+        boolean matches = sumMatches(measuredSum, referenceSum) && segmentMatches(reference, actual);
         verifyOrThrow(implementation, matches, measuredSum, referenceSum);
         return BenchmarkSupport.measure(
                 implementation, size, bytesPerIteration, configuration, operation, matches);
@@ -272,26 +272,27 @@ public final class ComputationBenchmark {
                 || Math.abs(measured - expected) <= SUM_TOLERANCE;
     }
 
-    private boolean spotCheckArray(float[] expected, float[] actual) {
-        if (expected.length == 0) {
-            return actual.length == 0;
+    private boolean arraysMatch(float[] expected, float[] actual) {
+        if (expected.length != actual.length) {
+            return false;
         }
-        int[] indices = {0, expected.length / 2, expected.length - 1};
-        for (int index : indices) {
-            if (Math.abs(expected[index] - actual[index]) > ELEMENT_TOLERANCE) {
+        for (int index = 0; index < expected.length; index++) {
+            if (!Float.isFinite(expected[index]) || !Float.isFinite(actual[index])
+                    || Math.abs(expected[index] - actual[index]) > ELEMENT_TOLERANCE) {
                 return false;
             }
         }
         return true;
     }
 
-    private boolean spotCheckSegment(float[] expected, MemorySegment actual) {
-        if (expected.length == 0) {
-            return true;
+    private boolean segmentMatches(float[] expected, MemorySegment actual) {
+        if (actual.byteSize() < (long) expected.length * Float.BYTES) {
+            return false;
         }
-        int[] indices = {0, expected.length / 2, expected.length - 1};
-        for (int index : indices) {
-            if (Math.abs(expected[index] - actual.getAtIndex(FLOAT_LAYOUT, index)) > ELEMENT_TOLERANCE) {
+        for (int index = 0; index < expected.length; index++) {
+            float actualValue = actual.getAtIndex(FLOAT_LAYOUT, index);
+            if (!Float.isFinite(expected[index]) || !Float.isFinite(actualValue)
+                    || Math.abs(expected[index] - actualValue) > ELEMENT_TOLERANCE) {
                 return false;
             }
         }

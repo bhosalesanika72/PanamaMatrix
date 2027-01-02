@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { parseCsv } from './benchmarkData.js';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '');
 
@@ -63,57 +64,6 @@ function Icon({ name, size = 18 }) {
   return <svg {...shared}>{paths[name] ?? paths.grid}</svg>;
 }
 
-function parseCsv(text) {
-  const [headerLine, ...lines] = text.trim().split(/\r?\n/);
-  const headers = parseCsvLine(headerLine);
-  return lines.filter(Boolean).map((line) => {
-    const values = parseCsvLine(line);
-    return Object.fromEntries(headers.map((key, index) => [key, values[index]]));
-  }).map((row) => {
-    const averageNs = Number(row.Average_ns);
-    const maximumNs = Number(row.Maximum_ns);
-    return {
-      implementation: row.Implementation,
-      elements: Number(row.Elements),
-      averageNs,
-      minimumNs: Number(row.Minimum_ns),
-      maximumNs,
-      medianNs: row.Median_ns ? Number(row.Median_ns) : averageNs,
-      p95Ns: row.P95_ns ? Number(row.P95_ns) : maximumNs,
-      stdDevNs: row.StdDev_ns ? Number(row.StdDev_ns) : 0,
-      throughput: Number(row.Throughput_ops_s),
-      bandwidthMBps: row.Bandwidth_MB_s ? Number(row.Bandwidth_MB_s) : 0,
-      speedup: Number(row.Speedup),
-      heapBytes: Number(row.Heap_used_bytes),
-      gcCount: Number(row.GC_count_delta),
-      gcTimeMs: Number(row.GC_time_ms_delta),
-      resultsMatch: row.Results_match === 'true',
-    };
-  });
-}
-
-function parseCsvLine(line) {
-  const fields = [];
-  let value = '';
-  let quoted = false;
-  for (let index = 0; index < line.length; index += 1) {
-    const character = line[index];
-    if (character === '"' && line[index + 1] === '"' && quoted) {
-      value += '"';
-      index += 1;
-    } else if (character === '"') {
-      quoted = !quoted;
-    } else if (character === ',' && !quoted) {
-      fields.push(value);
-      value = '';
-    } else {
-      value += character;
-    }
-  }
-  fields.push(value);
-  return fields;
-}
-
 function formatNumber(value, maximumFractionDigits = 1) {
   return new Intl.NumberFormat('en-US', { maximumFractionDigits }).format(value);
 }
@@ -130,7 +80,7 @@ function formatDuration(ns) {
 
 function formatBandwidth(mbps) {
   if (!mbps || Number.isNaN(mbps)) return '—';
-  return `${formatNumber(mbps / 1024, 2)} GB/s`;
+  return `${formatNumber(mbps / 1024, 2)} GiB/s`;
 }
 
 function isMemoryRow(row) {
@@ -258,7 +208,7 @@ function BenchmarkChart({ rows, metric, selectedSize }) {
           );
         })}
       </svg>
-      <div className="chart-unit">{metric === 'throughput' ? 'Million operations / second' : 'Average execution time · ms'}</div>
+      <div className="chart-unit">{metric === 'throughput' ? 'Million elements / second' : 'Average execution time · ms'}</div>
       <div className="chart-legend">
         {labels.map((label) => (
           <span key={label}><i style={{ backgroundColor: colors[label] }} />{label}</span>
@@ -324,7 +274,7 @@ function TrendChart({ rows, metric }) {
           </g>;
         })}
       </svg>
-      <div className="chart-unit">{metric === 'throughput' ? 'Million operations / second' : 'Average execution time · ms'}</div>
+      <div className="chart-unit">{metric === 'throughput' ? 'Million elements / second' : 'Average execution time · ms'}</div>
       <div className="chart-legend">
         {series.map((item) => (
           <span key={item.name}><i style={{ backgroundColor: item.color }} />{item.name}</span>
@@ -347,7 +297,7 @@ function MiniBars({ rows, size }) {
         <div className="memory-row" key={row.implementation}>
           <div className="memory-row-heading">
             <span><i style={{ backgroundColor: colors[row.implementation] ?? '#91a3b8' }} />{row.implementation}</span>
-            <strong>{formatNumber(row.throughput / 1000000, 1)}M/s</strong>
+            <strong>{formatNumber(row.throughput / 1000000, 1)}M elements/s</strong>
           </div>
           <div className="memory-track"><span style={{
             width: `${Math.max((row.throughput / maxThroughput) * 100, 2)}%`,
@@ -355,7 +305,7 @@ function MiniBars({ rows, size }) {
           }} /></div>
           <small>
             Avg {formatDuration(row.averageNs)} · Med {formatDuration(row.medianNs)} ·
-            Heap delta {formatNumber(row.heapBytes / 1048576, 2)} MB ({maxHeap > 1 ? formatNumber((row.heapBytes / maxHeap) * 100, 0) : 0}% of peak)
+            Heap delta {formatNumber(row.heapBytes / 1048576, 2)} MiB ({maxHeap > 1 ? formatNumber((row.heapBytes / maxHeap) * 100, 0) : 0}% of peak)
           </small>
         </div>
       ))}
@@ -365,10 +315,15 @@ function MiniBars({ rows, size }) {
 }
 
 function useBackendHealth() {
-  const [health, setHealth] = useState({ status: 'CHECKING', nativeAvailable: false, backend: '' });
+  const [health, setHealth] = useState({
+    status: 'CHECKING',
+    nativeAvailable: false,
+    backend: '',
+    error: '',
+  });
 
   const check = useCallback(() => {
-    setHealth((prev) => ({ ...prev, status: 'CHECKING' }));
+    setHealth((prev) => ({ ...prev, status: 'CHECKING', error: '' }));
     fetch(`${API_BASE}/api/pricing/health`)
       .then((response) => {
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -379,10 +334,16 @@ function useBackendHealth() {
           status: data.status === 'UP' ? 'UP' : 'OFFLINE',
           nativeAvailable: Boolean(data.nativeAvailable),
           backend: data.backend ?? '',
+          error: '',
         });
       })
-      .catch(() => {
-        setHealth({ status: 'OFFLINE', nativeAvailable: false, backend: '' });
+      .catch((requestError) => {
+        setHealth({
+          status: 'OFFLINE',
+          nativeAvailable: false,
+          backend: '',
+          error: requestError.message,
+        });
       });
   }, []);
 
@@ -414,6 +375,19 @@ function PricingPage({ health, checkHealth }) {
     event.preventDefault();
     setError('');
     setResult(null);
+
+    const requiredFields = [
+      ['underlyingPrice', 'Underlying price'],
+      ['strikePrice', 'Strike price'],
+      ['volatility', 'Volatility'],
+      ['riskFreeRate', 'Risk-free rate'],
+      ['timeToExpiryYears', 'Time to expiry'],
+    ];
+    const missingField = requiredFields.find(([name]) => !form[name].trim());
+    if (missingField) {
+      setError(`${missingField[1]} is required.`);
+      return;
+    }
 
     const payload = {
       underlyingPrice: Number(form.underlyingPrice),
@@ -465,13 +439,16 @@ function PricingPage({ health, checkHealth }) {
         description="Calculate European Black–Scholes option prices using the Spring Boot API and Panama FFM backend."
         action={<button className="secondary-button" onClick={checkHealth} disabled={health.status === 'CHECKING'}><Icon name="refresh" size={16} />{health.status === 'CHECKING' ? 'Checking…' : 'Check backend'}</button>} />
 
-      <div className={`api-status-bar panel ${isOnline ? 'online' : 'offline'}`}>
+      <div className={`api-status-bar panel ${isOnline ? 'online' : 'offline'}`}
+        role="status" aria-live="polite">
         <span className={`capability-indicator ${isOnline ? 'ready' : 'missing'}`} />
         <div>
           <strong>{isOnline ? 'Pricing API online' : health.status === 'CHECKING' ? 'Checking pricing API…' : 'Pricing API offline'}</strong>
           <small>{isOnline
             ? `Active backend: ${health.backend}`
-            : 'Start it with: mvn spring-boot:run -Dspring-boot.run.jvmArguments="--enable-native-access=ALL-UNNAMED --add-modules jdk.incubator.vector"'}</small>
+            : health.status === 'CHECKING'
+              ? 'Waiting for the Spring Boot health endpoint.'
+              : `${health.error ? `Health check failed (${health.error}). ` : ''}Start it with: mvn spring-boot:run -Dspring-boot.run.jvmArguments="--enable-native-access=ALL-UNNAMED --add-modules jdk.incubator.vector"`}</small>
         </div>
         <span className="subtle-tag">POST /api/pricing/black-scholes</span>
       </div>
@@ -559,7 +536,7 @@ function OverviewPage({ rows, loading, error, refresh, setPage, health }) {
             <div><span className="panel-kicker">MODULE 4 · COMPUTATION</span><h3>Execution profile</h3></div>
             <span className="subtle-tag">1M elements</span>
           </div>
-          {loading ? <div className="chart-placeholder"><span className="spinner" />Loading recorded results…</div>
+          {loading ? <div className="chart-placeholder" role="status" aria-live="polite"><span className="spinner" />Loading recorded results…</div>
             : <BenchmarkChart rows={selectedRows} metric="duration" selectedSize={1000000} />}
         </section>
         <section className="panel memory-panel">
@@ -567,7 +544,7 @@ function OverviewPage({ rows, loading, error, refresh, setPage, health }) {
             <div><span className="panel-kicker">MEMORY PROFILE</span><h3>Copy throughput &amp; heap</h3></div>
             <span className="subtle-tag">1M elements</span>
           </div>
-          {loading ? <div className="chart-placeholder"><span className="spinner" />Loading…</div>
+          {loading ? <div className="chart-placeholder" role="status" aria-live="polite"><span className="spinner" />Loading…</div>
             : memoryRows.length ? <MiniBars rows={rows} size={1000000} />
               : <div className="empty-state">No heap metrics are available in this snapshot.</div>}
         </section>
@@ -579,7 +556,7 @@ function OverviewPage({ rows, loading, error, refresh, setPage, health }) {
             <div><span className="panel-kicker">SCALING</span><h3>Throughput by input size</h3></div>
             <button className="text-button" onClick={() => setPage('benchmarks')}>View benchmarks <Icon name="arrow" size={15} /></button>
           </div>
-          {loading ? <div className="chart-placeholder"><span className="spinner" />Loading…</div>
+          {loading ? <div className="chart-placeholder" role="status" aria-live="polite"><span className="spinner" />Loading…</div>
             : <TrendChart rows={rows} metric="throughput" />}
         </section>
         <section className="panel engine-status-panel">
@@ -628,7 +605,7 @@ function BenchmarksPage({ rows, loading, error, refresh }) {
           {sizeOptions.map((size) => <button key={size} className={selectedSize === size ? 'active' : ''}
             onClick={() => setSelectedSize(size)}>{formatSize(size)}</button>)}
         </div></div>
-        <div className="snapshot-status"><span className="status-pill status-live"><i />Recorded output</span><span>Actual CSV · {rows.length} measurements{fastest ? ` · Fastest: ${fastest.implementation}` : ''}</span></div>
+        <div className="snapshot-status"><span className="status-pill status-live"><i />Recorded output</span><span>Actual CSV · {rows.length} measurements{fastest ? ` · Lowest average this snapshot: ${fastest.implementation}` : ''}</span></div>
       </div>
       <div className="metric-grid benchmark-metrics">
         <MetricCard label="Heap + Scalar" value={heapScalar ? formatDuration(heapScalar.averageNs) : '—'} detail={heapScalar ? `median ${formatDuration(heapScalar.medianNs)}` : 'baseline'} icon="clock" tone="blue" />
@@ -646,14 +623,14 @@ function BenchmarksPage({ rows, loading, error, refresh }) {
               <button className={metric === 'throughput' ? 'active' : ''} onClick={() => setMetric('throughput')}>Throughput</button>
             </div>
           </div>
-          {loading ? <div className="chart-placeholder"><span className="spinner" />Loading recorded results…</div>
+          {loading ? <div className="chart-placeholder" role="status" aria-live="polite"><span className="spinner" />Loading recorded results…</div>
             : <BenchmarkChart rows={computationRows} metric={metric} selectedSize={selectedSize} />}
         </section>
         <section className="panel memory-panel">
           <div className="panel-heading">
             <div><span className="panel-kicker">MEMORY COPY THROUGHPUT</span><h3>Heap vs. Off-Heap</h3></div>
           </div>
-          {loading ? <div className="chart-placeholder"><span className="spinner" />Loading…</div>
+          {loading ? <div className="chart-placeholder" role="status" aria-live="polite"><span className="spinner" />Loading…</div>
             : memoryRows.length ? <MiniBars rows={rows} size={selectedSize} />
               : <div className="empty-state">Memory benchmark rows are not available.</div>}
         </section>
@@ -665,7 +642,7 @@ function BenchmarksPage({ rows, loading, error, refresh }) {
           <span className="subtle-tag">{formatNumber(selectedSize, 0)} elements</span>
         </div>
         <div className="table-scroll"><table>
-          <thead><tr><th>Implementation</th><th>Avg</th><th>Median</th><th>P95</th><th>StdDev</th><th>Throughput</th><th>Bandwidth</th><th>Speedup</th><th>GC #/ms</th><th>Match</th></tr></thead>
+          <thead><tr><th>Implementation</th><th>Avg</th><th>Median</th><th>P95</th><th>StdDev</th><th>Throughput (M elem/s)</th><th>Bandwidth (GiB/s)</th><th>Speedup</th><th>GC #/ms</th><th>Match</th></tr></thead>
           <tbody>
             {computationRows.map((row) => (
               <tr key={row.implementation}>
@@ -692,7 +669,7 @@ function BenchmarksPage({ rows, loading, error, refresh }) {
           <span className="subtle-tag">{formatNumber(selectedSize, 0)} elements</span>
         </div>
         <div className="table-scroll"><table>
-          <thead><tr><th>Implementation</th><th>Avg</th><th>Median</th><th>P95</th><th>Throughput</th><th>Bandwidth</th><th>Speedup</th><th>Heap delta</th><th>GC #/ms</th><th>Match</th></tr></thead>
+          <thead><tr><th>Implementation</th><th>Avg</th><th>Median</th><th>P95</th><th>Throughput (M elem/s)</th><th>Bandwidth (GiB/s)</th><th>Speedup</th><th>Heap delta (MiB)</th><th>GC #/ms</th><th>Match</th></tr></thead>
           <tbody>
             {memoryRows.map((row) => (
               <tr key={row.implementation}>
@@ -703,7 +680,7 @@ function BenchmarksPage({ rows, loading, error, refresh }) {
                 <td className="numeric-cell">{formatNumber(row.throughput / 1000000, 2)}M/s</td>
                 <td className="numeric-cell">{formatBandwidth(row.bandwidthMBps)}</td>
                 <td className="numeric-cell">{formatNumber(row.speedup, 2)}×</td>
-                <td className="numeric-cell">{formatNumber(row.heapBytes / 1048576, 2)} MB</td>
+                <td className="numeric-cell">{formatNumber(row.heapBytes / 1048576, 2)} MiB</td>
                 <td className="numeric-cell">{row.gcCount} / {row.gcTimeMs}</td>
                 <td><span className={`match-indicator ${row.resultsMatch ? '' : 'mismatch'}`}><i />{row.resultsMatch ? 'Match' : 'Mismatch'}</span></td>
               </tr>
@@ -738,7 +715,7 @@ function MemoryPage({ rows, loading, error, refresh }) {
         </div></div>
         <span className="snapshot-status">Values are read from the checked-in Module 4 CSV snapshot.</span>
       </div>
-      {loading ? <div className="panel chart-placeholder"><span className="spinner" />Loading recorded memory observations…</div>
+      {loading ? <div className="panel chart-placeholder" role="status" aria-live="polite"><span className="spinner" />Loading recorded memory observations…</div>
         : memoryRows.length ? (
           <section className="panel memory-analysis-panel">
             <div className="panel-heading">
@@ -747,7 +724,7 @@ function MemoryPage({ rows, loading, error, refresh }) {
             </div>
             <MiniBars rows={rows} size={selectedSize} />
             <div className="table-scroll"><table>
-              <thead><tr><th>Implementation</th><th>Heap delta</th><th>Avg / Med time</th><th>Throughput</th><th>Bandwidth</th><th>GC #/ms</th></tr></thead>
+              <thead><tr><th>Implementation</th><th>Heap delta</th><th>Avg / Med time</th><th>Throughput (M elem/s)</th><th>Bandwidth (GiB/s)</th><th>GC #/ms</th></tr></thead>
               <tbody>{memoryRows.map((row) => (
                 <tr key={row.implementation}>
                   <td><span className="implementation-name"><i style={{ backgroundColor: colors[row.implementation] ?? '#91a3b8' }} />{row.implementation}</span></td>

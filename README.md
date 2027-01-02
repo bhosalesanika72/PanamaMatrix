@@ -24,6 +24,26 @@ React dashboard.
 The React/Vite dashboard displays the checked-in Module 4 CSV snapshot and
 offers live Black-Scholes pricing through the Spring Boot API.
 
+## Architecture and integration
+
+The four modules are implemented as packages in one Maven application:
+
+- **Module 1** owns native float storage in confined FFM arenas. Callers can
+  borrow a bounds-checked segment while its manager is open; closing the manager
+  releases the allocation.
+- **Module 2** provides heap SIMD operations and vectorized operations over
+  Module 1 segments, with scalar tails for inputs shorter than a vector width.
+- **Module 3** binds the native C library through FFM for math and option
+  pricing. The pricing service reports whether it is using native C or its Java
+  fallback. The direct `NativeMathEngine` requires the native library.
+- **Module 4** measures heap, off-heap, SIMD, native, and memory-copy workloads.
+  It verifies numerical results before reporting measurements.
+
+The Spring Boot API exposes health and Black-Scholes endpoints. The dashboard
+uses those endpoints for live pricing and health status; benchmark and memory
+views use the explicitly recorded CSV snapshot, not a generated or live
+benchmark result.
+
 ## Requirements
 
 - 64-bit Windows
@@ -53,6 +73,14 @@ mvn clean test
 This compiles the Java and native code and runs the unit and native integration
 tests. The build enables the incubating `jdk.incubator.vector` module and native
 access for tests.
+
+Run the frontend tests and production build from the `frontend` directory:
+
+```powershell
+Set-Location frontend
+npm test
+npm run build
+```
 
 ## Pricing API
 
@@ -138,6 +166,16 @@ measurements to `target\module4-results.csv`. Configuration properties are
 `panamamatrix.benchmark.warmup`, `panamamatrix.benchmark.iterations`, and
 `panamamatrix.benchmark.sizes`. The checked-in snapshot is not updated
 automatically.
+
+Throughput is processed elements per second (despite the legacy CSV column name
+`Throughput_ops_s`); the text and dashboard reports display million elements
+per second. Bandwidth is calculated in MiB/s and displayed as GiB/s where
+converted. Speedup is baseline average time divided by candidate average time,
+so values above 1 indicate the candidate was faster in that run. These
+in-process measurements are sensitive to JVM warm-up, scheduling, and machine
+load; the text report includes the configured and JVM-preferred vector widths
+to help identify hardware splitting. Compare repeated runs rather than treating
+a single fastest result as a portable ranking.
 
 Run the separate scalar/SIMD array benchmark:
 
